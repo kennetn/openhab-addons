@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -73,6 +73,7 @@ public class MieleBridgeHandler extends BaseBridgeHandler
     private @Nullable CompletableFuture<@Nullable Void> logoutFuture;
     private @Nullable MieleWebservice webService;
     private @Nullable ThingDiscoveryService discoveryService;
+    private @Nullable String oAuthServiceHandle;
 
     /**
      * Creates a new {@link MieleBridgeHandler}.
@@ -109,7 +110,11 @@ public class MieleBridgeHandler extends BaseBridgeHandler
     }
 
     private String getOAuthServiceHandle() {
-        return getConfig().get(MieleCloudBindingConstants.CONFIG_PARAM_EMAIL).toString();
+        String oAuthServiceHandle = this.oAuthServiceHandle;
+        if (oAuthServiceHandle == null) {
+            oAuthServiceHandle = this.oAuthServiceHandle = getThing().getUID().getAsString();
+        }
+        return oAuthServiceHandle;
     }
 
     @Override
@@ -132,13 +137,30 @@ public class MieleBridgeHandler extends BaseBridgeHandler
         try {
             tokenRefresher.setRefreshListener(this, getOAuthServiceHandle());
         } catch (OAuthException e) {
-            logger.debug("Could not initialize Miele Cloud bridge.", e);
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    I18NKeys.BRIDGE_STATUS_DESCRIPTION_ACCOUNT_NOT_AUTHORIZED);
-            // When the authorization takes place a new initialization will be triggered. Therefore, we can leave the
-            // bridge in this state.
-            return;
+            String oAuthServiceHandleFallback = getConfig().get(MieleCloudBindingConstants.CONFIG_PARAM_EMAIL)
+                    .toString();
+
+            if (oAuthServiceHandleFallback == null) {
+                updateStatus(ThingStatusDetail.CONFIGURATION_ERROR,
+                        I18NKeys.BRIDGE_STATUS_DESCRIPTION_EMAIL_NOT_CONFIGURED);
+                return;
+            }
+
+            try {
+                tokenRefresher.setRefreshListener(this, oAuthServiceHandleFallback);
+                oAuthServiceHandle = oAuthServiceHandleFallback;
+
+                logger.warn("Using legacy OAuth service handle, please re-authorize to migrate");
+            } catch (OAuthException e2) {
+                logger.debug("Could not initialize Miele Cloud bridge.", e2);
+                updateStatus(ThingStatusDetail.CONFIGURATION_ERROR,
+                        I18NKeys.BRIDGE_STATUS_DESCRIPTION_ACCOUNT_NOT_AUTHORIZED);
+                // When the authorization takes place a new initialization will be triggered. Therefore, we can leave
+                // the bridge in this state.
+                return;
+            }
         }
+
         languageProvider.setPrioritizedLanguageProvider(this);
         tryInitializeWebservice();
 
@@ -169,6 +191,7 @@ public class MieleBridgeHandler extends BaseBridgeHandler
         getWebservice().disconnectSse();
         languageProvider.unsetPrioritizedLanguageProvider();
         tokenRefresher.unsetRefreshListener(getOAuthServiceHandle());
+        oAuthServiceHandle = null;
 
         stopWebservice();
     }
@@ -232,8 +255,7 @@ public class MieleBridgeHandler extends BaseBridgeHandler
         Optional<String> accessToken = tokenRefresher.getAccessTokenFromStorage(getOAuthServiceHandle());
         if (accessToken.isEmpty()) {
             logger.debug("No OAuth2 access token available. Retrying later.");
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_PENDING,
-                    I18NKeys.BRIDGE_STATUS_DESCRIPTION_ACCESS_TOKEN_NOT_CONFIGURED);
+            updateStatus(ThingStatus.UNKNOWN);
             return;
         }
         getWebservice().setAccessToken(accessToken.get());
@@ -273,15 +295,14 @@ public class MieleBridgeHandler extends BaseBridgeHandler
             case TIMEOUT:
             case TOO_MANY_RERQUESTS:
             case SSE_STREAM_ENDED:
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR);
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR);
                 break;
 
             case SERVER_ERROR:
             case REQUEST_INTERRUPTED:
             case OTHER_HTTP_ERROR:
             default:
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.NONE,
-                        I18NKeys.BRIDGE_STATUS_DESCRIPTION_TRANSIENT_HTTP_ERROR);
+                updateStatus(ThingStatus.OFFLINE, I18NKeys.BRIDGE_STATUS_DESCRIPTION_TRANSIENT_HTTP_ERROR);
                 break;
         }
     }
@@ -293,7 +314,7 @@ public class MieleBridgeHandler extends BaseBridgeHandler
         } catch (OAuthException e) {
             logger.debug("Failed to refresh OAuth token!", e);
             getWebservice().disconnectSse();
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR,
                     I18NKeys.BRIDGE_STATUS_DESCRIPTION_ACCESS_TOKEN_REFRESH_FAILED);
         }
     }

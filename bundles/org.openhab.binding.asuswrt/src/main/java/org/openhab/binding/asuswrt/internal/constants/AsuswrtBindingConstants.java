@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -12,13 +12,12 @@
  */
 package org.openhab.binding.asuswrt.internal.constants;
 
-import java.util.Collections;
 import java.util.Set;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.core.thing.Thing;
 import org.openhab.core.thing.ThingTypeUID;
+import org.openhab.core.thing.type.ChannelTypeUID;
 
 /**
  * The {@link AsuswrtBindingConstants} class defines common constants, which are used across the whole binding.
@@ -39,8 +38,7 @@ public class AsuswrtBindingConstants {
             THING_TYPE_INTERFACE);
 
     // Things with channel groups
-    public static final Set<ThingTypeUID> CHANNEL_GROUP_THING_SET = Collections
-            .unmodifiableSet(Stream.of(SUPPORTED_THING_TYPES_UIDS).flatMap(Set::stream).collect(Collectors.toSet()));
+    public static final Set<ThingTypeUID> CHANNEL_GROUP_THING_SET = SUPPORTED_THING_TYPES_UIDS;
 
     /*
      * Channel lists
@@ -97,16 +95,23 @@ public class AsuswrtBindingConstants {
     public static final String CHANNEL_TRAFFIC_CURRENT_RX = "current-rx";
     public static final String CHANNEL_TRAFFIC_CURRENT_TX = "current-tx";
 
+    // Channel extensible NVRAM
+    public static final String CHANNEL_GROUP_NVRAM = "nvram-variables";
+    public static final ChannelTypeUID CHANNEL_TYPE_EXTENSIBLE_NVRAM = new ChannelTypeUID(BINDING_ID,
+            "nvram-variable-type");
+
     /*
      * Properties
      */
 
+    // Router
+    public static final String PROPERTY_HOSTNAME = "hostname";
     // Interface
     public static final String PROPERTY_INTERFACE_NAME = "interfaceName";
     public static final String NETWORK_REPRESENTATION_PROPERTY = "interfaceName";
-    // client
+    // Client
     public static final String PROPERTY_CLIENT_NAME = "dnsName";
-    public static final String CLIENT_REPRESENTATION_PROPERTY = "macAddress";
+    public static final String CLIENT_REPRESENTATION_PROPERTY = Thing.PROPERTY_MAC_ADDRESS;
 
     /*
      * JSON request member names

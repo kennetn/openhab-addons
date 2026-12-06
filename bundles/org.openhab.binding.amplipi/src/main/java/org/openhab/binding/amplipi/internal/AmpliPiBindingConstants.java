@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -34,6 +34,7 @@ public class AmpliPiBindingConstants {
     // List of all Channel ids
     public static final String CHANNEL_PRESET = "preset";
     public static final String CHANNEL_INPUT = "input";
+    public static final String CHANNEL_POWER = "power";
     public static final String CHANNEL_VOLUME = "volume";
     public static final String CHANNEL_MUTE = "mute";
     public static final String CHANNEL_SOURCE = "source";
@@ -42,4 +43,5 @@ public class AmpliPiBindingConstants {
     public static final String CFG_PARAM_HOSTNAME = "hostname";
     public static final String CFG_PARAM_ID = "id";
     public static final String CFG_PARAM_VOLUME_DELTA = "volumeDelta";
+    public static final String CFG_PARAM_AUDIO_SINK = "audioSink";
 }

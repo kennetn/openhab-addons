@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -14,7 +14,8 @@ package org.openhab.binding.netatmo.internal.handler.capability;
 
 import static org.openhab.binding.netatmo.internal.NetatmoBindingConstants.*;
 
-import java.time.ZonedDateTime;
+import java.time.Duration;
+import java.time.Instant;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.binding.netatmo.internal.api.EnergyApi;
@@ -25,7 +26,6 @@ import org.openhab.binding.netatmo.internal.api.dto.HomeData;
 import org.openhab.binding.netatmo.internal.api.dto.HomeDataModule;
 import org.openhab.binding.netatmo.internal.api.dto.HomeDataRoom;
 import org.openhab.binding.netatmo.internal.api.dto.HomeStatusModule;
-import org.openhab.binding.netatmo.internal.api.dto.NAHomeStatus;
 import org.openhab.binding.netatmo.internal.api.dto.NAHomeStatus.HomeStatus;
 import org.openhab.binding.netatmo.internal.api.dto.Room;
 import org.openhab.binding.netatmo.internal.config.HomeConfiguration;
@@ -47,9 +47,9 @@ import org.slf4j.LoggerFactory;
 @NonNullByDefault
 public class EnergyCapability extends RestCapability<EnergyApi> {
     private final Logger logger = LoggerFactory.getLogger(EnergyCapability.class);
-
-    private int setPointDefaultDuration = -1;
     private final NetatmoDescriptionProvider descriptionProvider;
+
+    private Duration setPointDefaultDuration = Duration.ofMinutes(120);
     private String energyId = "";
 
     EnergyCapability(CommonInterface handler, NetatmoDescriptionProvider descriptionProvider) {
@@ -60,12 +60,34 @@ public class EnergyCapability extends RestCapability<EnergyApi> {
     @Override
     public void initialize() {
         super.initialize();
-        energyId = handler.getConfiguration().as(HomeConfiguration.class).getIdForArea(FeatureArea.ENERGY);
+        energyId = handler.getThingConfigAs(HomeConfiguration.class).getIdForArea(FeatureArea.ENERGY);
     }
 
     @Override
-    protected void updateHomeData(HomeData homeData) {
-        if (homeData instanceof HomeData.Energy energyData) {
+    protected void internalSetNewData(Object newData) {
+        super.internalSetNewData(newData);
+        if (newData instanceof HomeStatus energyStatus) {
+            NAObjectMap<Room> rooms = energyStatus.getRooms();
+            NAObjectMap<HomeStatusModule> modules = energyStatus.getModules();
+            handler.getActiveChildren(FeatureArea.ENERGY).forEach(childHandler -> {
+                String childId = childHandler.getId();
+                logger.trace("childId: {}", childId);
+                rooms.getOpt(childId).ifPresentOrElse(roomData -> {
+                    logger.trace("roomData: {}", roomData);
+                    childHandler.setNewData(roomData);
+                }, () -> {
+                    modules.getOpt(childId).ifPresent(moduleData -> {
+                        logger.trace("moduleData: {}", moduleData);
+                        childHandler.setNewData(moduleData);
+                        modules.values().stream().filter(module -> childId.equals(module.getBridge()))
+                                .forEach(bridgedModule -> {
+                                    logger.trace("bridgedModule: {}", bridgedModule);
+                                    childHandler.setNewData(bridgedModule);
+                                });
+                    });
+                });
+            });
+        } else if (newData instanceof HomeData homeData && homeData instanceof HomeData.Energy energyData) {
             NAObjectMap<HomeDataRoom> rooms = energyData.getRooms();
             NAObjectMap<HomeDataModule> modules = energyData.getModules();
             handler.getActiveChildren(FeatureArea.ENERGY).forEach(childHandler -> {
@@ -78,27 +100,9 @@ public class EnergyCapability extends RestCapability<EnergyApi> {
                                     .forEach(bridgedModule -> childHandler.setNewData(bridgedModule));
                         });
             });
-            descriptionProvider.setStateOptions(new ChannelUID(thing.getUID(), GROUP_ENERGY, CHANNEL_PLANNING),
+            descriptionProvider.setStateOptions(new ChannelUID(thingUID, GROUP_ENERGY, CHANNEL_PLANNING),
                     energyData.getThermSchedules().stream().map(p -> new StateOption(p.getId(), p.getName())).toList());
-            setPointDefaultDuration = energyData.getThermSetpointDefaultDuration();
-        }
-    }
-
-    @Override
-    protected void updateHomeStatus(HomeStatus homeStatus) {
-        if (homeStatus instanceof NAHomeStatus.Energy energyStatus) {
-            NAObjectMap<Room> rooms = energyStatus.getRooms();
-            NAObjectMap<HomeStatusModule> modules = energyStatus.getModules();
-            handler.getActiveChildren(FeatureArea.ENERGY).forEach(childHandler -> {
-                String childId = childHandler.getId();
-                rooms.getOpt(childId).ifPresentOrElse(roomData -> childHandler.setNewData(roomData), () -> {
-                    modules.getOpt(childId).ifPresent(moduleData -> {
-                        childHandler.setNewData(moduleData);
-                        modules.values().stream().filter(module -> childId.equals(module.getBridge()))
-                                .forEach(bridgedModule -> childHandler.setNewData(bridgedModule));
-                    });
-                });
-            });
+            setPointDefaultDuration = energyData.getSetpointDefaultDuration();
         }
     }
 
@@ -108,7 +112,7 @@ public class EnergyCapability extends RestCapability<EnergyApi> {
                 api.setThermpoint(energyId, roomId, mode, endtime, temp);
                 handler.expireData();
             } catch (NetatmoException e) {
-                logger.warn("Error setting room thermostat mode '{}' : {}", mode, e.getMessage());
+                logger.warn("Error setting room thermostat mode '{}': {}", mode, e.getMessage());
             }
         });
     }
@@ -141,10 +145,14 @@ public class EnergyCapability extends RestCapability<EnergyApi> {
                         }
                         api.setThermMode(energyId, targetMode.apiDescriptor);
                         break;
+                    case CHANNEL_SETPOINT_DURATION:
+                        logger.info("'{}' is a read-only channel that must be updated in the Netatmo App",
+                                CHANNEL_SETPOINT_DURATION);
+                        break;
                 }
                 handler.expireData();
             } catch (NetatmoException e) {
-                logger.warn("Error handling command '{}' : {}", command, e.getMessage());
+                logger.warn("Error handling command '{}': {}", command, e.getMessage());
             } catch (IllegalArgumentException e) {
                 logger.warn("Command '{}' sent to channel '{}' is not a valid setpoint mode.", command, channelName);
             }
@@ -152,6 +160,7 @@ public class EnergyCapability extends RestCapability<EnergyApi> {
     }
 
     private long setpointEndTimeFromNow() {
-        return ZonedDateTime.now().plusMinutes(setPointDefaultDuration).toEpochSecond();
+        Instant now = Instant.now().plus(setPointDefaultDuration);
+        return now.getEpochSecond();
     }
 }

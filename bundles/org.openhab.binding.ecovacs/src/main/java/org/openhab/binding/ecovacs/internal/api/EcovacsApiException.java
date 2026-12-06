@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -13,7 +13,7 @@
 package org.openhab.binding.ecovacs.internal.api;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
-import org.eclipse.jetty.client.api.Response;
+import org.eclipse.jetty.client.Response;
 
 /**
  * @author Danny Baumann - Initial contribution
@@ -25,6 +25,11 @@ public class EcovacsApiException extends Exception {
 
     public EcovacsApiException(String reason) {
         this(reason, false);
+    }
+
+    public EcovacsApiException(String reason, Throwable cause) {
+        super(reason, cause);
+        isAuthFailure = false;
     }
 
     public EcovacsApiException(String reason, boolean isAuthFailure) {

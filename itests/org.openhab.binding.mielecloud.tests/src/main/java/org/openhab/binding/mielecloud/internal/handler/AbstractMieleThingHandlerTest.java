@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -261,7 +261,7 @@ public abstract class AbstractMieleThingHandlerTest extends JavaOSGiTest {
         List<ChannelDefinition> channelDefinitions = thingType.getChannelDefinitions();
         assertNotNull(channelDefinitions);
 
-        List<Channel> channels = new ArrayList<Channel>();
+        List<Channel> channels = new ArrayList<>();
         for (ChannelDefinition channelDefinition : channelDefinitions) {
             ChannelTypeUID channelTypeUid = channelDefinition.getChannelTypeUID();
             assertNotNull(channelTypeUid);
@@ -310,6 +310,7 @@ public abstract class AbstractMieleThingHandlerTest extends JavaOSGiTest {
         ItemChannelLinkRegistry itemChannelLinkRegistry = getService(ItemChannelLinkRegistry.class,
                 ItemChannelLinkRegistry.class);
         assertNotNull(itemChannelLinkRegistry);
+        itemChannelLinkRegistry.waitForCompletedAsyncActivationTasks();
 
         for (Channel channel : thing.getChannels()) {
             String itemName = channel.getUID().getId();

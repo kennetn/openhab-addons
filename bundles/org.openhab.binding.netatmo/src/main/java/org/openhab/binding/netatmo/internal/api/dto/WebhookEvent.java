@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -15,10 +15,13 @@ package org.openhab.binding.netatmo.internal.api.dto;
 import java.time.ZonedDateTime;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.netatmo.internal.api.data.EventType;
+import org.openhab.binding.netatmo.internal.api.data.NetatmoConstants.TopologyChange;
 import org.openhab.binding.netatmo.internal.deserialization.NAObjectMap;
 import org.openhab.binding.netatmo.internal.deserialization.NAPushType;
 
@@ -37,6 +40,7 @@ public class WebhookEvent extends Event {
     private String deviceId = "";
     private @Nullable String snapshotUrl;
     private @Nullable String vignetteUrl;
+    private TopologyChange change = TopologyChange.UNKNOWN;
     private NAObjectMap<Person> persons = new NAObjectMap<>();
     // Webhook does not provide the event generation time, so we'll use the event reception time
     private ZonedDateTime time = ZonedDateTime.now();
@@ -61,7 +65,7 @@ public class WebhookEvent extends Event {
 
     @Override
     public @Nullable String getPersonId() {
-        return persons.size() > 0 ? persons.keySet().iterator().next() : null;
+        return persons.isEmpty() ? null : persons.keySet().iterator().next();
     }
 
     @Override
@@ -73,20 +77,18 @@ public class WebhookEvent extends Event {
         return vignetteUrl;
     }
 
-    public Set<String> getNAObjectList() {
+    public Set<String> getNAObjects() {
         Set<String> result = new LinkedHashSet<>();
+        result.add(homeId);
+        result.add(deviceId);
+        result.add(roomId);
         result.add(getCameraId());
-        addNotBlank(result, homeId);
-        addNotBlank(result, deviceId);
-        addNotBlank(result, roomId);
-        addNotBlank(result, getCameraId());
         result.addAll(getPersons().keySet());
-        return result;
+        return result.stream().filter(Predicate.not(String::isBlank))
+                .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
-    private void addNotBlank(Set<String> collection, String value) {
-        if (!value.isBlank()) {
-            collection.add(value);
-        }
+    public TopologyChange getChange() {
+        return change;
     }
 }

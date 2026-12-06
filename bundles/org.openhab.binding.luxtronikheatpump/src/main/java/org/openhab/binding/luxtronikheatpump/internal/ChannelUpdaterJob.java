@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -15,7 +15,6 @@ package org.openhab.binding.luxtronikheatpump.internal;
 import java.io.IOException;
 import java.time.DateTimeException;
 import java.time.Instant;
-import java.time.ZoneId;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -60,7 +59,7 @@ public class ChannelUpdaterJob implements SchedulerRunnable, Runnable {
         this.translationProvider = translationProvider;
         this.handler = handler;
         this.thing = handler.getThing();
-        this.config = this.thing.getConfiguration().as(LuxtronikHeatpumpConfiguration.class);
+        this.config = handler.getConfigAs(LuxtronikHeatpumpConfiguration.class);
     }
 
     public Thing getThing() {
@@ -120,13 +119,12 @@ public class ChannelUpdaterJob implements SchedulerRunnable, Runnable {
     private @Nullable State convertValueToState(Integer rawValue, Class<? extends Item> itemClass,
             @Nullable Unit<?> unit) {
         if (itemClass == SwitchItem.class) {
-            return (rawValue == 0) ? OnOffType.OFF : OnOffType.ON;
+            return OnOffType.from(rawValue != 0);
         }
 
         if (itemClass == DateTimeItem.class && rawValue > 0) {
             try {
-                Instant instant = Instant.ofEpochSecond(rawValue.longValue());
-                return new DateTimeType(instant.atZone(ZoneId.of("UTC")));
+                return new DateTimeType(Instant.ofEpochSecond(rawValue.longValue()));
             } catch (DateTimeException e) {
                 logger.warn("Invalid timestamp '{}' received from heatpump: {}", rawValue, e.getMessage());
             }
@@ -228,7 +226,7 @@ public class ChannelUpdaterJob implements SchedulerRunnable, Runnable {
     }
 
     public static Map<String, Object> getProperties(Integer[] heatpumpValues) {
-        Map<String, Object> properties = new HashMap<String, Object>();
+        Map<String, Object> properties = new HashMap<>();
 
         String heatpumpType = HeatpumpType.fromCode(heatpumpValues[78]).getName();
 
@@ -243,6 +241,11 @@ public class ChannelUpdaterJob implements SchedulerRunnable, Runnable {
         properties.put("subnetMask", transformIpAddress(heatpumpValues[92]));
         properties.put("broadcastAddress", transformIpAddress(heatpumpValues[93]));
         properties.put("gateway", transformIpAddress(heatpumpValues[94]));
+
+        if (heatpumpValues.length >= 258 && heatpumpValues[258] > 0) {
+            // Only set property if RBE unit is installed
+            properties.put("RbeVersion", heatpumpValues[258]);
+        }
 
         return properties;
     }

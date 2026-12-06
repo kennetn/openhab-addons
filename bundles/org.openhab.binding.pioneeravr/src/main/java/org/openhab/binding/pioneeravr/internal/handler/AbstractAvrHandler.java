@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -50,6 +50,7 @@ import org.slf4j.LoggerFactory;
  *
  * @author Antoine Besnard - Initial contribution
  * @author Leroy Foerster - Listening Mode, Playing Listening Mode
+ * @author william - Speaker selection
  */
 public abstract class AbstractAvrHandler extends BaseThingHandler
         implements AvrUpdateListener, AvrDisconnectionListener {
@@ -126,6 +127,7 @@ public abstract class AbstractAvrHandler extends BaseThingHandler
 
         // Channels which are not bound to any specific zone
         connection.sendMCACCMemoryQuery();
+        connection.sendSpeakerSelectionQuery();
     }
 
     /**
@@ -143,6 +145,7 @@ public abstract class AbstractAvrHandler extends BaseThingHandler
         // Channels which are not bound to any specific zone
         if (zone == 1) {
             updateState(PioneerAvrBindingConstants.MCACC_MEMORY_CHANNEL, UnDefType.UNDEF);
+            updateState(PioneerAvrBindingConstants.SPEAKER_SELECTION_CHANNEL, UnDefType.UNDEF);
         }
     }
 
@@ -212,6 +215,12 @@ public abstract class AbstractAvrHandler extends BaseThingHandler
                 } else {
                     commandSent = connection.sendMCACCMemoryCommand(command);
                 }
+            } else if (channelUID.getId().contains(PioneerAvrBindingConstants.SPEAKER_SELECTION_CHANNEL)) {
+                if (command == RefreshType.REFRESH) {
+                    commandSent = connection.sendSpeakerSelectionQuery();
+                } else {
+                    commandSent = connection.sendSpeakerSelectionCommand(command);
+                }
             } else {
                 unknownCommand = true;
             }
@@ -266,6 +275,10 @@ public abstract class AbstractAvrHandler extends BaseThingHandler
                     manageMCACCMemoryUpdate(response);
                     break;
 
+                case SPEAKER_SELECTION:
+                    manageSpeakerSelectionUpdate(response);
+                    break;
+
                 default:
                     logger.debug("Unknown response type from AVR @{}. Response discarded: {}", event.getData(),
                             event.getConnection());
@@ -297,7 +310,7 @@ public abstract class AbstractAvrHandler extends BaseThingHandler
      * @param response
      */
     private void managePowerStateUpdate(AvrResponse response) {
-        OnOffType state = PowerStateValues.ON_VALUE.equals(response.getParameterValue()) ? OnOffType.ON : OnOffType.OFF;
+        OnOffType state = OnOffType.from(PowerStateValues.ON_VALUE.equals(response.getParameterValue()));
 
         // When a Power ON state update is received, call the onPowerOn method.
         if (OnOffType.ON == state) {
@@ -329,7 +342,7 @@ public abstract class AbstractAvrHandler extends BaseThingHandler
      */
     private void manageMuteStateUpdate(AvrResponse response) {
         updateState(getChannelUID(PioneerAvrBindingConstants.MUTE_CHANNEL, response.getZone()),
-                response.getParameterValue().equals(MuteStateValues.OFF_VALUE) ? OnOffType.OFF : OnOffType.ON);
+                OnOffType.from(!response.getParameterValue().equals(MuteStateValues.OFF_VALUE)));
     }
 
     /**
@@ -379,6 +392,15 @@ public abstract class AbstractAvrHandler extends BaseThingHandler
      */
     private void manageMCACCMemoryUpdate(AvrResponse response) {
         updateState(PioneerAvrBindingConstants.MCACC_MEMORY_CHANNEL, new StringType(response.getParameterValue()));
+    }
+
+    /**
+     * Notify an AVR speaker selection update to openHAB
+     *
+     * @param response
+     */
+    private void manageSpeakerSelectionUpdate(AvrResponse response) {
+        updateState(PioneerAvrBindingConstants.SPEAKER_SELECTION_CHANNEL, new StringType(response.getParameterValue()));
     }
 
     /**

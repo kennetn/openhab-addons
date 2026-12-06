@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -24,11 +24,11 @@ import java.util.concurrent.TimeoutException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.api.Response;
-import org.eclipse.jetty.client.api.Response.CompleteListener;
-import org.eclipse.jetty.client.api.Response.HeadersListener;
-import org.eclipse.jetty.client.api.Result;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.Response;
+import org.eclipse.jetty.client.Response.CompleteListener;
+import org.eclipse.jetty.client.Response.HeadersListener;
+import org.eclipse.jetty.client.Result;
 import org.eclipse.jetty.http.HttpFields;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
@@ -112,7 +112,8 @@ public class SseConnectionTest {
         getSseConnection().addSseListener(getMockedSseListener());
         getSseConnection().connect();
 
-        getRegisteredHeadersListener().onHeaders(null);
+        Response response = mock(Response.class);
+        getRegisteredHeadersListener().onHeaders(response);
     }
 
     private Request getMockedRequest() {
@@ -206,7 +207,8 @@ public class SseConnectionTest {
         assertNotNull(headersListener);
 
         // when:
-        headersListener.onHeaders(null);
+        Response response = mock(Response.class);
+        headersListener.onHeaders(response);
 
         // then:
         verify(scheduler).schedule(ArgumentMatchers.<Runnable> any(), anyLong(), any());
@@ -266,7 +268,8 @@ public class SseConnectionTest {
         setUpRunningConnection();
 
         // when:
-        getRegisteredCompleteListener().onComplete(null);
+        Result result = mock(Result.class);
+        getRegisteredCompleteListener().onComplete(result);
 
         // then:
         verify(getMockedScheduler(), times(2)).schedule(ArgumentMatchers.<Runnable> any(), anyLong(), any());
@@ -340,7 +343,7 @@ public class SseConnectionTest {
 
         Response response = mock(Response.class);
         when(response.getStatus()).thenReturn(429);
-        when(response.getHeaders()).thenReturn(new HttpFields());
+        when(response.getHeaders()).thenReturn(HttpFields.EMPTY);
 
         Result result = mock(Result.class);
         when(result.getResponse()).thenReturn(response);
@@ -363,7 +366,7 @@ public class SseConnectionTest {
 
         Response response = mock(Response.class);
         when(response.getStatus()).thenReturn(429);
-        HttpFields httpFields = new HttpFields();
+        HttpFields.Mutable httpFields = HttpFields.build();
         httpFields.add("Retry-After", "3600");
         when(response.getHeaders()).thenReturn(httpFields);
 
@@ -386,7 +389,7 @@ public class SseConnectionTest {
 
         Response response = mock(Response.class);
         when(response.getStatus()).thenReturn(429);
-        HttpFields httpFields = new HttpFields();
+        HttpFields.Mutable httpFields = HttpFields.build();
         httpFields.add("Retry-After", "1");
         when(response.getHeaders()).thenReturn(httpFields);
 
@@ -409,7 +412,7 @@ public class SseConnectionTest {
 
         Response response = mock(Response.class);
         when(response.getStatus()).thenReturn(429);
-        HttpFields httpFields = new HttpFields();
+        HttpFields.Mutable httpFields = HttpFields.build();
         httpFields.add("Retry-After", "3601");
         when(response.getHeaders()).thenReturn(httpFields);
 
@@ -505,7 +508,8 @@ public class SseConnectionTest {
 
         HeadersListener headersListener = registeredHeadersListener;
         assertNotNull(headersListener);
-        headersListener.onHeaders(null);
+        Response response = mock(Response.class);
+        headersListener.onHeaders(response);
 
         ServerSentEvent serverSentEvent = new ServerSentEvent("ping", "ping");
 

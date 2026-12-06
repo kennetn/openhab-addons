@@ -1,0 +1,252 @@
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
+ *
+ * See the NOTICE file(s) distributed with this work for additional
+ * information.
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * http://www.eclipse.org/legal/epl-2.0
+ *
+ * SPDX-License-Identifier: EPL-2.0
+ */
+package org.openhab.binding.homeassistant.internal.component;
+
+import static org.hamcrest.CoreMatchers.is;
+import static org.hamcrest.CoreMatchers.nullValue;
+import static org.hamcrest.MatcherAssert.assertThat;
+
+import java.util.Set;
+
+import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.openhab.binding.homeassistant.internal.ComponentChannelType;
+import org.openhab.binding.mqtt.generic.values.NumberValue;
+import org.openhab.binding.mqtt.generic.values.TextValue;
+import org.openhab.core.library.types.QuantityType;
+import org.openhab.core.library.unit.Units;
+import org.openhab.core.thing.ThingStatus;
+import org.openhab.core.types.UnDefType;
+import org.openhab.core.types.util.UnitUtils;
+
+/**
+ * Tests for {@link Sensor}
+ *
+ * @author Anton Kharuzhy - Initial contribution
+ * @author Cody Cutrer - Unit hint regression tests
+ */
+@SuppressWarnings("null")
+@NonNullByDefault
+public class SensorTests extends AbstractComponentTests {
+    public static final String CONFIG_TOPIC = "sensor/0x0000000000000000_sensor_zigbee2mqtt";
+
+    @Test
+    public void test() throws InterruptedException {
+        // @formatter:off
+        var component = discoverComponent(configTopicToMqtt(CONFIG_TOPIC),
+                """
+                { \
+                  "availability_topic": "zigbee2mqtt/bridge/state", \
+                  "availability_template": "{{value_json.state}}", \
+                  "device": { \
+                    "identifiers": [ \
+                      "zigbee2mqtt_0x0000000000000000" \
+                    ], \
+                    "manufacturer": "Sensors inc", \
+                    "model": "Sensor", \
+                    "name": "Sensor", \
+                    "sw_version": "Zigbee2MQTT 1.18.2" \
+                  }, \
+                  "name": "sensor1", \
+                  "expire_after": "1", \
+                  "force_update": "true", \
+                  "unit_of_measurement": "W", \
+                  "state_topic": "zigbee2mqtt/sensor/state", \
+                  "unique_id": "sn1" \
+                }\
+                """);
+        // @formatter:on
+
+        assertThat(component.channels.size(), is(1));
+        assertThat(component.getName(), is("sensor1"));
+        assertThat(component.getComponentId(), is("0x0000000000000000_sensor_zigbee2mqtt"));
+
+        assertChannel(component, Sensor.SENSOR_CHANNEL_ID, "zigbee2mqtt/sensor/state", "", "sensor1",
+                NumberValue.class);
+
+        linkAllChannels(component);
+
+        publishMessage("zigbee2mqtt/bridge/state", "{ \"state\": \"online\" }");
+        assertThat(haThing.getStatus(), is(ThingStatus.ONLINE));
+        publishMessage("zigbee2mqtt/sensor/state", "10");
+        assertState(component, Sensor.SENSOR_CHANNEL_ID, QuantityType.valueOf(10, Units.WATT));
+        publishMessage("zigbee2mqtt/sensor/state", "20");
+        assertState(component, Sensor.SENSOR_CHANNEL_ID, QuantityType.valueOf(20, Units.WATT));
+        // doesn't change the state
+        publishMessage("zigbee2mqtt/sensor/state", "default");
+        assertState(component, Sensor.SENSOR_CHANNEL_ID, QuantityType.valueOf(20, Units.WATT));
+        // Sets it to NULL
+        publishMessage("zigbee2mqtt/sensor/state", Sensor.PAYLOAD_NONE);
+        assertState(component, Sensor.SENSOR_CHANNEL_ID, UnDefType.NULL);
+
+        assertThat(component.getChannel(Sensor.SENSOR_CHANNEL_ID).getState().getCache().createStateDescription(true)
+                .build().getPattern(), is("%.0f %unit%"));
+
+        publishMessage("zigbee2mqtt/sensor/state", "20");
+        assertState(component, Sensor.SENSOR_CHANNEL_ID, QuantityType.valueOf(20, Units.WATT));
+        waitForAssert(() -> assertState(component, Sensor.SENSOR_CHANNEL_ID, UnDefType.NULL), 5000, 200);
+
+        publishMessage("zigbee2mqtt/bridge/state", "{ \"state\": \"offline\" }");
+        assertThat(haThing.getStatus(), is(ThingStatus.OFFLINE));
+    }
+
+    @Test
+    public void thingIsUnknownUntilAvailabilityIsReceived() {
+        // @formatter:off
+        var component = discoverComponent(configTopicToMqtt(CONFIG_TOPIC),
+                """
+                { \
+                  "availability_topic": "zigbee2mqtt/bridge/state", \
+                  "availability_template": "{{value_json.state}}", \
+                  "name": "sensor1", \
+                  "unit_of_measurement": "W", \
+                  "state_topic": "zigbee2mqtt/sensor/state", \
+                  "unique_id": "sn1" \
+                }\
+                """);
+        // @formatter:on
+        linkAllChannels(component);
+
+        // a state message does not tell whether the device is available
+        publishMessage("zigbee2mqtt/sensor/state", "10");
+        assertThat(haThing.getStatus(), is(ThingStatus.UNKNOWN));
+
+        publishMessage("zigbee2mqtt/bridge/state", "{ \"state\": \"online\" }");
+        assertThat(haThing.getStatus(), is(ThingStatus.ONLINE));
+        publishMessage("zigbee2mqtt/bridge/state", "{ \"state\": \"offline\" }");
+        assertThat(haThing.getStatus(), is(ThingStatus.OFFLINE));
+    }
+
+    @Test
+    public void thingIsUnknownUntilAllAvailabilityTopicsAreReceived() {
+        // @formatter:off
+        var component = discoverComponent(configTopicToMqtt(CONFIG_TOPIC),
+                """
+                { \
+                  "availability": [ \
+                    { "topic": "zigbee2mqtt/bridge/state", "value_template": "{{ value_json.state }}" }, \
+                    { "topic": "zigbee2mqtt/sensor/availability", "value_template": "{{ value_json.state }}" } \
+                  ], \
+                  "availability_mode": "all", \
+                  "name": "sensor1", \
+                  "unit_of_measurement": "W", \
+                  "state_topic": "zigbee2mqtt/sensor/state", \
+                  "unique_id": "sn1" \
+                }\
+                """);
+        // @formatter:on
+        linkAllChannels(component);
+
+        publishMessage("zigbee2mqtt/bridge/state", "{ \"state\": \"online\" }");
+        assertThat(haThing.getStatus(), is(ThingStatus.UNKNOWN));
+        publishMessage("zigbee2mqtt/sensor/availability", "{ \"state\": \"online\" }");
+        assertThat(haThing.getStatus(), is(ThingStatus.ONLINE));
+        publishMessage("zigbee2mqtt/bridge/state", "{ \"state\": \"offline\" }");
+        assertThat(haThing.getStatus(), is(ThingStatus.OFFLINE));
+    }
+
+    @Test
+    public void testMeasurementStateClass() throws InterruptedException {
+        // @formatter:off
+        var component = discoverComponent(configTopicToMqtt(CONFIG_TOPIC),
+                """
+                { \
+                  "device": { \
+                    "identifiers": [ \
+                      "zigbee2mqtt_0x0000000000000000" \
+                    ], \
+                    "manufacturer": "Sensors inc", \
+                    "model": "Sensor", \
+                    "name": "Sensor", \
+                    "sw_version": "Zigbee2MQTT 1.18.2" \
+                  }, \
+                  "name": "sensor1", \
+                  "expire_after": "1", \
+                  "force_update": "true", \
+                  "state_class": "measurement", \
+                  "state_topic": "zigbee2mqtt/sensor/state", \
+                  "unique_id": "sn1" \
+                }\
+                """);
+        // @formatter:on
+
+        assertChannel(component, Sensor.SENSOR_CHANNEL_ID, "zigbee2mqtt/sensor/state", "", "sensor1",
+                NumberValue.class);
+    }
+
+    @Test
+    public void testNonNumericSensor() throws InterruptedException {
+        // @formatter:off
+        var component = discoverComponent(configTopicToMqtt(CONFIG_TOPIC),
+                """
+                { \
+                  "device": { \
+                    "identifiers": [ \
+                      "zigbee2mqtt_0x0000000000000000" \
+                    ], \
+                    "manufacturer": "Sensors inc", \
+                    "model": "Sensor", \
+                    "name": "Sensor", \
+                    "sw_version": "Zigbee2MQTT 1.18.2" \
+                  }, \
+                  "name": "sensor1", \
+                  "expire_after": "1", \
+                  "force_update": "true", \
+                  "state_topic": "zigbee2mqtt/sensor/state", \
+                  "unique_id": "sn1" \
+                }\
+                """);
+        // @formatter:on
+
+        assertChannel(component, Sensor.SENSOR_CHANNEL_ID, "zigbee2mqtt/sensor/state", "", "sensor1", TextValue.class);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "W,Power,true", "m/s,Speed,true", "mm/h,Speed,true", "mm,Length,true", "°C,Temperature,true",
+            "°F,Temperature,true", "mired,Temperature,true", "%,Dimensionless,true", "m/s,Speed,false" })
+    public void testUnitHint(String unit, String dimension, boolean enabledByDefault) {
+        var component = discoverComponent(configTopicToMqtt(CONFIG_TOPIC), """
+                {"name":"Measurement", "state_topic":"test/state", "command_topic":"test/set",
+                 "unit_of_measurement":"%s", "enabled_by_default":%s}
+                """.formatted(unit, enabledByDefault));
+        var channel = component.getChannel(Sensor.SENSOR_CHANNEL_ID);
+        var type = channel.getChannelType();
+        assertThat(type.isAdvanced(), is(!enabledByDefault));
+        assertThat(type.getConfigDescriptionURI().toString(), is("channel-type:homeassistant:channel"));
+        assertThat(type.getItemType(), is("Number:" + dimension));
+        assertThat(type.getUnitHint(), is(UnitUtils.parseUnit(unit).toString()));
+        assertThat(channel.getChannel().getAcceptedItemType(), is(type.getItemType()));
+        assertThat(channel.getChannel().getChannelTypeUID(), is(type.getUID()));
+        assertThat(channelTypeProvider.getChannelType(type.getUID(), null).getUnitHint(), is(type.getUnitHint()));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "widgets", "''" })
+    public void testUnknownUnit(String unit) {
+        var component = discoverComponent(configTopicToMqtt(CONFIG_TOPIC), """
+                {"name":"Measurement", "state_topic":"test/state", "command_topic":"test/set",
+                 "unit_of_measurement":"%s"}
+                """.formatted(unit));
+        var channel = component.getChannel(Sensor.SENSOR_CHANNEL_ID);
+        assertThat(channel.getChannelType(), is(nullValue()));
+        assertThat(channel.getChannel().getChannelTypeUID(),
+                is((unit.isEmpty() ? ComponentChannelType.STRING : ComponentChannelType.NUMBER).getChannelTypeUID()));
+    }
+
+    @Override
+    protected Set<String> getConfigTopics() {
+        return Set.of(CONFIG_TOPIC);
+    }
+}

@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -17,8 +17,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.junit.jupiter.api.Test;
 
-import tuwien.auto.calimero.KNXException;
-import tuwien.auto.calimero.link.KNXLinkClosedException;
+import io.calimero.KNXException;
+import io.calimero.link.KNXLinkClosedException;
 
 /**
  *
@@ -40,7 +40,7 @@ class KNXTranslationProviderTest {
 
     @Test
     void testGetBeforeInit() {
-        // initial state, should not crash and preferrably return original strings (w. pattern substitution)
+        // initial state, should not crash and preferably return original strings (w. pattern substitution)
         assertEquals(UNKNOWN, KNXTranslationProvider.I18N.get(UNKNOWN));
         assertEquals(UNKNOWN, KNXTranslationProvider.I18N.get(UNKNOWN, 5));
         assertEquals(UNKNOWN_NULL, KNXTranslationProvider.I18N.get(UNKNOWN_PATTERN, null, null));
@@ -97,6 +97,7 @@ class KNXTranslationProviderTest {
         final Exception se = new KNXLinkClosedException("connection closed", e);
         assertNotNull(KNXTranslationProvider.I18N.getLocalizedException(e));
         assertNotNull(KNXTranslationProvider.I18N.getLocalizedException(se));
+        assertNotNull(KNXTranslationProvider.I18N.getLocalizedException(new Exception()));
         assertEquals("KNXException, error 1", KNXTranslationProvider.I18N.getLocalizedException(e));
 
         // use mockup classes with known dictionary

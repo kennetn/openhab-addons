@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -46,10 +46,14 @@ public class SignalChannelHelper extends ChannelHelper {
                 case CHANNEL_SIGNAL_STRENGTH:
                     return new DecimalType(getSignalStrength(status, naThing.getType().getSignalLevels()));
                 case CHANNEL_VALUE:
-                    return toQuantityType(status, Units.DECIBEL_MILLIWATTS);
+                    return todBm(status);
             }
         }
         return null;
+    }
+
+    private State todBm(int status) {
+        return toQuantityType(status, Units.DECIBEL_MILLIWATTS);
     }
 
     private int getSignalStrength(int signalLevel, int[] levels) {

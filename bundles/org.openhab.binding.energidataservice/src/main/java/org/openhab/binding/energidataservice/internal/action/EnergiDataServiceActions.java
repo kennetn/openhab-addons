@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -12,11 +12,12 @@
  */
 package org.openhab.binding.energidataservice.internal.action;
 
-import static org.openhab.binding.energidataservice.internal.EnergiDataServiceBindingConstants.*;
+import static org.openhab.binding.energidataservice.internal.EnergiDataServiceBindingConstants.CURRENCY_DKK;
 
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -24,9 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 import javax.measure.quantity.Energy;
 import javax.measure.quantity.Power;
@@ -35,16 +34,21 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.energidataservice.internal.DatahubTariff;
 import org.openhab.binding.energidataservice.internal.PriceCalculator;
+import org.openhab.binding.energidataservice.internal.PriceComponent;
 import org.openhab.binding.energidataservice.internal.exception.MissingPriceException;
 import org.openhab.binding.energidataservice.internal.handler.EnergiDataServiceHandler;
+import org.openhab.core.automation.Visibility;
 import org.openhab.core.automation.annotation.ActionInput;
 import org.openhab.core.automation.annotation.ActionOutput;
+import org.openhab.core.automation.annotation.ActionOutputs;
 import org.openhab.core.automation.annotation.RuleAction;
 import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.library.unit.Units;
 import org.openhab.core.thing.binding.ThingActions;
 import org.openhab.core.thing.binding.ThingActionsScope;
 import org.openhab.core.thing.binding.ThingHandler;
+import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.ServiceScope;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -53,6 +57,7 @@ import org.slf4j.LoggerFactory;
  *
  * @author Jacob Laursen - Initial contribution
  */
+@Component(scope = ServiceScope.PROTOTYPE, service = EnergiDataServiceActions.class)
 @ThingActionsScope(name = "energidataservice")
 @NonNullByDefault
 public class EnergiDataServiceActions implements ThingActions {
@@ -61,46 +66,8 @@ public class EnergiDataServiceActions implements ThingActions {
 
     private @Nullable EnergiDataServiceHandler handler;
 
-    private enum PriceElement {
-        SPOT_PRICE("spotprice", null),
-        NET_TARIFF("nettariff", DatahubTariff.NET_TARIFF),
-        SYSTEM_TARIFF("systemtariff", DatahubTariff.SYSTEM_TARIFF),
-        ELECTRICITY_TAX("electricitytax", DatahubTariff.ELECTRICITY_TAX),
-        REDUCED_ELECTRICITY_TAX("reducedelectricitytax", DatahubTariff.REDUCED_ELECTRICITY_TAX),
-        TRANSMISSION_NET_TARIFF("transmissionnettariff", DatahubTariff.TRANSMISSION_NET_TARIFF);
-
-        private static final Map<String, PriceElement> NAME_MAP = Stream.of(values())
-                .collect(Collectors.toMap(PriceElement::toString, Function.identity()));
-
-        private String name;
-        private @Nullable DatahubTariff datahubTariff;
-
-        private PriceElement(String name, @Nullable DatahubTariff datahubTariff) {
-            this.name = name;
-            this.datahubTariff = datahubTariff;
-        }
-
-        @Override
-        public String toString() {
-            return name;
-        }
-
-        public static PriceElement fromString(final String name) {
-            PriceElement myEnum = NAME_MAP.get(name.toLowerCase());
-            if (null == myEnum) {
-                throw new IllegalArgumentException(String.format("'%s' has no corresponding value. Accepted values: %s",
-                        name, Arrays.asList(values())));
-            }
-            return myEnum;
-        }
-
-        public @Nullable DatahubTariff getDatahubTariff() {
-            return datahubTariff;
-        }
-    }
-
-    @RuleAction(label = "@text/action.get-prices.label", description = "@text/action.get-prices.description")
-    public @ActionOutput(name = "prices", type = "java.util.Map<java.time.Instant, java.math.BigDecimal>") Map<Instant, BigDecimal> getPrices() {
+    @RuleAction(label = "@text/action.get-prices.label", description = "@text/action.get-prices.description", visibility = Visibility.HIDDEN)
+    public @ActionOutput(type = "java.util.Map<java.time.Instant, java.math.BigDecimal>") Map<Instant, BigDecimal> getPrices() {
         EnergiDataServiceHandler handler = this.handler;
         if (handler == null) {
             logger.warn("EnergiDataServiceActions ThingHandler is null.");
@@ -109,52 +76,54 @@ public class EnergiDataServiceActions implements ThingActions {
 
         boolean isReducedElectricityTax = handler.isReducedElectricityTax();
 
-        return getPrices(Arrays.stream(PriceElement.values())
-                .filter(element -> element != (isReducedElectricityTax ? PriceElement.ELECTRICITY_TAX
-                        : PriceElement.REDUCED_ELECTRICITY_TAX))
+        return getPrices(Arrays.stream(PriceComponent.values())
+                .filter(component -> component != (isReducedElectricityTax ? PriceComponent.ELECTRICITY_TAX
+                        : PriceComponent.REDUCED_ELECTRICITY_TAX))
                 .collect(Collectors.toSet()));
     }
 
-    @RuleAction(label = "@text/action.get-prices.label", description = "@text/action.get-prices.description")
-    public @ActionOutput(name = "prices", type = "java.util.Map<java.time.Instant, java.math.BigDecimal>") Map<Instant, BigDecimal> getPrices(
-            @ActionInput(name = "priceElements", label = "@text/action.get-prices.priceElements.label", description = "@text/action.get-prices.priceElements.description") @Nullable String priceElements) {
-        if (priceElements == null) {
-            logger.warn("Argument 'priceElements' is null");
+    @RuleAction(label = "@text/action.get-prices.label", description = "@text/action.get-prices.description", visibility = Visibility.HIDDEN)
+    public @ActionOutput(type = "java.util.Map<java.time.Instant, java.math.BigDecimal>") Map<Instant, BigDecimal> getPrices(
+            @ActionInput(name = "priceComponents", label = "@text/action.get-prices.priceComponents.label", description = "@text/action.get-prices.priceComponents.description") @Nullable String priceComponents) {
+        if (priceComponents == null) {
+            logger.warn("Argument 'priceComponents' is null");
             return Map.of();
         }
 
-        Set<PriceElement> priceElementsSet;
+        Set<PriceComponent> priceComponentsSet;
         try {
-            priceElementsSet = new HashSet<PriceElement>(
-                    Arrays.stream(priceElements.split(",")).map(PriceElement::fromString).toList());
+            priceComponentsSet = new HashSet<>(
+                    Arrays.stream(priceComponents.split(",")).map(PriceComponent::fromString).toList());
         } catch (IllegalArgumentException e) {
             logger.warn("{}", e.getMessage());
             return Map.of();
         }
 
-        return getPrices(priceElementsSet);
+        return getPrices(priceComponentsSet);
     }
 
     @RuleAction(label = "@text/action.calculate-price.label", description = "@text/action.calculate-price.description")
-    public @ActionOutput(name = "price", type = "java.math.BigDecimal") BigDecimal calculatePrice(
-            @ActionInput(name = "start", type = "java.time.Instant") Instant start,
-            @ActionInput(name = "end", type = "java.time.Instant") Instant end,
-            @ActionInput(name = "power", type = "QuantityType<Power>") QuantityType<Power> power) {
+    public @ActionOutput(label = "@text/action.calculate-price.output.label", type = "java.math.BigDecimal") @Nullable BigDecimal calculatePrice(
+            @ActionInput(name = "start", label = "@text/action.calculate-price.input.start.label", type = "java.time.Instant") Instant start,
+            @ActionInput(name = "end", label = "@text/action.calculate-price.input.end.label", type = "java.time.Instant") Instant end,
+            @ActionInput(name = "power", label = "@text/action.calculate-price.input.power.label", type = "QuantityType<Power>") QuantityType<Power> power) {
         PriceCalculator priceCalculator = new PriceCalculator(getPrices());
 
         try {
             return priceCalculator.calculatePrice(start, end, power);
         } catch (MissingPriceException e) {
             logger.warn("{}", e.getMessage());
-            return BigDecimal.ZERO;
+            return null;
         }
     }
 
     @RuleAction(label = "@text/action.calculate-cheapest-period.label", description = "@text/action.calculate-cheapest-period.description")
-    public @ActionOutput(name = "result", type = "java.util.Map<String, Object>") Map<String, Object> calculateCheapestPeriod(
-            @ActionInput(name = "earliestStart", type = "java.time.Instant") Instant earliestStart,
-            @ActionInput(name = "latestEnd", type = "java.time.Instant") Instant latestEnd,
-            @ActionInput(name = "duration", type = "java.time.Duration") Duration duration) {
+    public @ActionOutputs({
+            @ActionOutput(name = "CheapestStart", label = "@text/action.calculate-cheapest-period.output.cheapest-start.label", type = "java.time.Instant"),
+            @ActionOutput(name = "MostExpensiveStart", label = "@text/action.calculate-cheapest-period.output.most-expensive-start.label", type = "java.time.Instant"), }) Map<String, Object> calculateCheapestPeriod(
+                    @ActionInput(name = "earliestStart", label = "@text/action.calculate-cheapest-period.input.earliest-start.label", type = "java.time.Instant") Instant earliestStart,
+                    @ActionInput(name = "latestEnd", label = "@text/action.calculate-cheapest-period.input.latest-end.label", type = "java.time.Instant") Instant latestEnd,
+                    @ActionInput(name = "duration", label = "@text/action.calculate-cheapest-period.input.duration.label", type = "java.time.Duration") Duration duration) {
         PriceCalculator priceCalculator = new PriceCalculator(getPrices());
 
         try {
@@ -179,11 +148,15 @@ public class EnergiDataServiceActions implements ThingActions {
     }
 
     @RuleAction(label = "@text/action.calculate-cheapest-period.label", description = "@text/action.calculate-cheapest-period.description")
-    public @ActionOutput(name = "result", type = "java.util.Map<String, Object>") Map<String, Object> calculateCheapestPeriod(
-            @ActionInput(name = "earliestStart", type = "java.time.Instant") Instant earliestStart,
-            @ActionInput(name = "latestEnd", type = "java.time.Instant") Instant latestEnd,
-            @ActionInput(name = "duration", type = "java.time.Duration") Duration duration,
-            @ActionInput(name = "power", type = "QuantityType<Power>") QuantityType<Power> power) {
+    public @ActionOutputs({
+            @ActionOutput(name = "CheapestStart", label = "@text/action.calculate-cheapest-period.output.cheapest-start.label", type = "java.time.Instant"),
+            @ActionOutput(name = "LowestPrice", label = "@text/action.calculate-cheapest-period.output.lowest-price.label", type = "java.math.BigDecimal"),
+            @ActionOutput(name = "MostExpensiveStart", label = "@text/action.calculate-cheapest-period.output.most-expensive-start.label", type = "java.time.Instant"),
+            @ActionOutput(name = "HighestPrice", label = "@text/action.calculate-cheapest-period.output.highest-price.label", type = "java.math.BigDecimal") }) Map<String, Object> calculateCheapestPeriod(
+                    @ActionInput(name = "earliestStart", label = "@text/action.calculate-cheapest-period.input.earliest-start.label", type = "java.time.Instant") Instant earliestStart,
+                    @ActionInput(name = "latestEnd", label = "@text/action.calculate-cheapest-period.input.latest-end.label", type = "java.time.Instant") Instant latestEnd,
+                    @ActionInput(name = "duration", label = "@text/action.calculate-cheapest-period.input.duration.label", type = "java.time.Duration") Duration duration,
+                    @ActionInput(name = "power", label = "@text/action.calculate-cheapest-period.input.power.label", type = "QuantityType<Power>") QuantityType<Power> power) {
         PriceCalculator priceCalculator = new PriceCalculator(getPrices());
 
         try {
@@ -195,12 +168,16 @@ public class EnergiDataServiceActions implements ThingActions {
     }
 
     @RuleAction(label = "@text/action.calculate-cheapest-period.label", description = "@text/action.calculate-cheapest-period.description")
-    public @ActionOutput(name = "result", type = "java.util.Map<String, Object>") Map<String, Object> calculateCheapestPeriod(
-            @ActionInput(name = "earliestStart", type = "java.time.Instant") Instant earliestStart,
-            @ActionInput(name = "latestEnd", type = "java.time.Instant") Instant latestEnd,
-            @ActionInput(name = "totalDuration", type = "java.time.Duration") Duration totalDuration,
-            @ActionInput(name = "durationPhases", type = "java.util.List<java.time.Duration>") List<Duration> durationPhases,
-            @ActionInput(name = "energyUsedPerPhase", type = "QuantityType<Energy>") QuantityType<Energy> energyUsedPerPhase) {
+    public @ActionOutputs({
+            @ActionOutput(name = "CheapestStart", label = "@text/action.calculate-cheapest-period.output.cheapest-start.label", type = "java.time.Instant"),
+            @ActionOutput(name = "LowestPrice", label = "@text/action.calculate-cheapest-period.output.lowest-price.label", type = "java.math.BigDecimal"),
+            @ActionOutput(name = "MostExpensiveStart", label = "@text/action.calculate-cheapest-period.output.most-expensive-start.label", type = "java.time.Instant"),
+            @ActionOutput(name = "HighestPrice", label = "@text/action.calculate-cheapest-period.output.highest-price.label", type = "java.math.BigDecimal") }) Map<String, Object> calculateCheapestPeriod(
+                    @ActionInput(name = "earliestStart", label = "@text/action.calculate-cheapest-period.input.earliest-start.label", type = "java.time.Instant") Instant earliestStart,
+                    @ActionInput(name = "latestEnd", label = "@text/action.calculate-cheapest-period.input.latest-end.label", type = "java.time.Instant") Instant latestEnd,
+                    @ActionInput(name = "totalDuration", label = "@text/action.calculate-cheapest-period.input.total-duration.label", type = "java.time.Duration") Duration totalDuration,
+                    @ActionInput(name = "durationPhases", label = "@text/action.calculate-cheapest-period.input.duration-phases.label", type = "java.util.List<java.time.Duration>") List<Duration> durationPhases,
+                    @ActionInput(name = "energyUsedPerPhase", label = "@text/action.calculate-cheapest-period.input.energy-used-per-phase.label", type = "QuantityType<Energy>") QuantityType<Energy> energyUsedPerPhase) {
         PriceCalculator priceCalculator = new PriceCalculator(getPrices());
 
         try {
@@ -213,11 +190,15 @@ public class EnergiDataServiceActions implements ThingActions {
     }
 
     @RuleAction(label = "@text/action.calculate-cheapest-period.label", description = "@text/action.calculate-cheapest-period.description")
-    public @ActionOutput(name = "result", type = "java.util.Map<String, Object>") Map<String, Object> calculateCheapestPeriod(
-            @ActionInput(name = "earliestStart", type = "java.time.Instant") Instant earliestStart,
-            @ActionInput(name = "latestEnd", type = "java.time.Instant") Instant latestEnd,
-            @ActionInput(name = "durationPhases", type = "java.util.List<java.time.Duration>") List<Duration> durationPhases,
-            @ActionInput(name = "powerPhases", type = "java.util.List<QuantityType<Power>>") List<QuantityType<Power>> powerPhases) {
+    public @ActionOutputs({
+            @ActionOutput(name = "CheapestStart", label = "@text/action.calculate-cheapest-period.output.cheapest-start.label", type = "java.time.Instant"),
+            @ActionOutput(name = "LowestPrice", label = "@text/action.calculate-cheapest-period.output.lowest-price.label", type = "java.math.BigDecimal"),
+            @ActionOutput(name = "MostExpensiveStart", label = "@text/action.calculate-cheapest-period.output.most-expensive-start.label", type = "java.time.Instant"),
+            @ActionOutput(name = "HighestPrice", label = "@text/action.calculate-cheapest-period.output.highest-price.label", type = "java.math.BigDecimal") }) Map<String, Object> calculateCheapestPeriod(
+                    @ActionInput(name = "earliestStart", label = "@text/action.calculate-cheapest-period.input.earliest-start.label", type = "java.time.Instant") Instant earliestStart,
+                    @ActionInput(name = "latestEnd", label = "@text/action.calculate-cheapest-period.input.latest-end.label", type = "java.time.Instant") Instant latestEnd,
+                    @ActionInput(name = "durationPhases", label = "@text/action.calculate-cheapest-period.input.duration-phases.label", type = "java.util.List<java.time.Duration>") List<Duration> durationPhases,
+                    @ActionInput(name = "powerPhases", label = "@text/action.calculate-cheapest-period.input.power-phases.label", type = "java.util.List<QuantityType<Power>>") List<QuantityType<Power>> powerPhases) {
         if (durationPhases.size() != powerPhases.size()) {
             logger.warn("Number of duration phases ({}) is different from number of consumption phases ({})",
                     durationPhases.size(), powerPhases.size());
@@ -233,7 +214,7 @@ public class EnergiDataServiceActions implements ThingActions {
         }
     }
 
-    private Map<Instant, BigDecimal> getPrices(Set<PriceElement> priceElements) {
+    private Map<Instant, BigDecimal> getPrices(Set<PriceComponent> priceComponents) {
         EnergiDataServiceHandler handler = this.handler;
         if (handler == null) {
             logger.warn("EnergiDataServiceActions ThingHandler is null.");
@@ -242,8 +223,8 @@ public class EnergiDataServiceActions implements ThingActions {
 
         Map<Instant, BigDecimal> prices;
         boolean spotPricesRequired;
-        if (priceElements.contains(PriceElement.SPOT_PRICE)) {
-            if (priceElements.size() > 1 && !handler.getCurrency().equals(CURRENCY_DKK)) {
+        if (priceComponents.contains(PriceComponent.SPOT_PRICE)) {
+            if (priceComponents.size() > 1 && !handler.getCurrency().equals(CURRENCY_DKK)) {
                 logger.warn("Cannot calculate sum when spot price currency is {}", handler.getCurrency());
                 return Map.of();
             }
@@ -254,19 +235,37 @@ public class EnergiDataServiceActions implements ThingActions {
             prices = new HashMap<>();
         }
 
-        for (PriceElement priceElement : PriceElement.values()) {
-            DatahubTariff datahubTariff = priceElement.getDatahubTariff();
+        for (PriceComponent priceComponent : PriceComponent.values()) {
+            DatahubTariff datahubTariff = priceComponent.getDatahubTariff();
             if (datahubTariff == null) {
                 continue;
             }
 
-            if (priceElements.contains(priceElement)) {
+            if (priceComponents.contains(priceComponent)) {
                 Map<Instant, BigDecimal> tariffMap = handler.getTariffs(datahubTariff);
+                if (spotPricesRequired) {
+                    tariffMap = expandToQuarterHourly(tariffMap);
+                }
                 mergeMaps(prices, tariffMap, !spotPricesRequired);
             }
         }
 
         return prices;
+    }
+
+    private Map<Instant, BigDecimal> expandToQuarterHourly(Map<Instant, BigDecimal> hourlyMap) {
+        Map<Instant, BigDecimal> quarterHourly = new HashMap<>();
+
+        for (Map.Entry<Instant, BigDecimal> entry : hourlyMap.entrySet()) {
+            Instant hourStart = entry.getKey();
+            BigDecimal value = entry.getValue();
+
+            for (int i = 0; i < 4; i++) {
+                quarterHourly.put(hourStart.plus(i * 15, ChronoUnit.MINUTES), value);
+            }
+        }
+
+        return quarterHourly;
     }
 
     private void mergeMaps(Map<Instant, BigDecimal> destinationMap, Map<Instant, BigDecimal> sourceMap,
@@ -287,13 +286,13 @@ public class EnergiDataServiceActions implements ThingActions {
      * Static get prices method for DSL rule compatibility.
      *
      * @param actions
-     * @param priceElements Comma-separated list of price elements to include in prices.
+     * @param priceComponents Comma-separated list of price components to include in prices.
      * @return Map of prices
      */
-    public static Map<Instant, BigDecimal> getPrices(@Nullable ThingActions actions, @Nullable String priceElements) {
+    public static Map<Instant, BigDecimal> getPrices(@Nullable ThingActions actions, @Nullable String priceComponents) {
         if (actions instanceof EnergiDataServiceActions serviceActions) {
-            if (priceElements != null && !priceElements.isBlank()) {
-                return serviceActions.getPrices(priceElements);
+            if (priceComponents != null && !priceComponents.isBlank()) {
+                return serviceActions.getPrices(priceComponents);
             } else {
                 return serviceActions.getPrices();
             }
@@ -311,10 +310,10 @@ public class EnergiDataServiceActions implements ThingActions {
      * @param power Constant power consumption
      * @return Map of prices
      */
-    public static BigDecimal calculatePrice(@Nullable ThingActions actions, @Nullable Instant start,
+    public static @Nullable BigDecimal calculatePrice(@Nullable ThingActions actions, @Nullable Instant start,
             @Nullable Instant end, @Nullable QuantityType<Power> power) {
         if (start == null || end == null || power == null) {
-            return BigDecimal.ZERO;
+            return null;
         }
         if (actions instanceof EnergiDataServiceActions serviceActions) {
             return serviceActions.calculatePrice(start, end, power);

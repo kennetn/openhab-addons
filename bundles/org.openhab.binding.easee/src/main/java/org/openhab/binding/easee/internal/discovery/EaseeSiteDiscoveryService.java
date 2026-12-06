@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -19,14 +19,15 @@ import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.easee.internal.EaseeBindingConstants;
 import org.openhab.binding.easee.internal.Utils;
 import org.openhab.binding.easee.internal.command.site.GetSite;
+import org.openhab.binding.easee.internal.command.site.GetSiteUsers;
 import org.openhab.binding.easee.internal.connector.CommunicationStatus;
 import org.openhab.binding.easee.internal.handler.EaseeSiteHandler;
-import org.openhab.core.config.discovery.AbstractDiscoveryService;
+import org.openhab.core.config.discovery.AbstractThingHandlerDiscoveryService;
 import org.openhab.core.config.discovery.DiscoveryResultBuilder;
 import org.openhab.core.thing.ThingTypeUID;
 import org.openhab.core.thing.ThingUID;
-import org.openhab.core.thing.binding.ThingHandler;
-import org.openhab.core.thing.binding.ThingHandlerService;
+import org.osgi.service.component.annotations.Component;
+import org.osgi.service.component.annotations.ServiceScope;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -40,38 +41,26 @@ import com.google.gson.JsonObject;
  * @author Alexander Friese - initial contribution
  *
  */
+@Component(scope = ServiceScope.PROTOTYPE, service = EaseeSiteDiscoveryService.class)
 @NonNullByDefault
-public class EaseeSiteDiscoveryService extends AbstractDiscoveryService implements ThingHandlerService {
+public class EaseeSiteDiscoveryService extends AbstractThingHandlerDiscoveryService<EaseeSiteHandler> {
 
     private final Logger logger = LoggerFactory.getLogger(EaseeSiteDiscoveryService.class);
-    private @NonNullByDefault({}) EaseeSiteHandler bridgeHandler;
 
     public EaseeSiteDiscoveryService() throws IllegalArgumentException {
-        super(EaseeBindingConstants.SUPPORTED_THING_TYPES_UIDS, 300, false);
+        super(EaseeSiteHandler.class, EaseeBindingConstants.SUPPORTED_THING_TYPES_UIDS, 300, false);
     }
 
     @Override
     protected void startScan() {
-        bridgeHandler.enqueueCommand(new GetSite(bridgeHandler, this::processSiteDiscoveryResult));
+        thingHandler.enqueueCommand(new GetSite(thingHandler, this::processSiteDiscoveryResult));
+        thingHandler.enqueueCommand(new GetSiteUsers(thingHandler, this::processSiteUsersDiscoveryResult));
     }
 
     @Override
-    public void setThingHandler(ThingHandler handler) {
-        if (handler instanceof EaseeSiteHandler siteHandler) {
-            this.bridgeHandler = siteHandler;
-            this.bridgeHandler.setDiscoveryService(this);
-        }
-    }
-
-    @Override
-    public @Nullable ThingHandler getThingHandler() {
-        return bridgeHandler;
-    }
-
-    // method is defined in both implemented interface and inherited class, thus we must define a behaviour here.
-    @Override
-    public void deactivate() {
-        super.deactivate();
+    public void initialize() {
+        thingHandler.setDiscoveryService(this);
+        super.initialize();
     }
 
     /**
@@ -157,7 +146,7 @@ public class EaseeSiteDiscoveryService extends AbstractDiscoveryService implemen
      */
     private DiscoveryResultBuilder initDiscoveryResultBuilder(String deviceType, String deviceId,
             @Nullable String deviceName) {
-        ThingUID bridgeUID = bridgeHandler.getThing().getUID();
+        ThingUID bridgeUID = thingHandler.getThing().getUID();
         ThingTypeUID typeUid = new ThingTypeUID(BINDING_ID, deviceType);
 
         ThingUID thingUID = new ThingUID(typeUid, bridgeUID, deviceId);
@@ -165,5 +154,55 @@ public class EaseeSiteDiscoveryService extends AbstractDiscoveryService implemen
 
         return DiscoveryResultBuilder.create(thingUID).withBridge(bridgeUID).withLabel(label)
                 .withProperty(THING_CONFIG_ID, deviceId).withRepresentationProperty(THING_CONFIG_ID);
+    }
+
+    /**
+     * callback that handles json result data for site users discovery.
+     *
+     * @param status
+     * @param siteUsers
+     */
+    private void processSiteUsersDiscoveryResult(CommunicationStatus status, JsonObject siteUsers) {
+        logger.debug("processSiteUsersDiscoveryResult {}", siteUsers);
+
+        JsonArray users = siteUsers.getAsJsonArray(JSON_KEY_SITE_USERS);
+        if (users == null) {
+            logger.info("Site users discovery failed, no users found.");
+        } else {
+            users.forEach(this::handleUserDiscovery);
+        }
+    }
+
+    /**
+     * handles each user discovery result.
+     *
+     * @param user
+     */
+    private void handleUserDiscovery(JsonElement json) {
+        logger.debug("handleUserDiscovery {}", json);
+
+        JsonObject user = json.getAsJsonObject();
+        String userId = Utils.getAsString(user, JSON_KEY_USER_ID);
+        String userName = Utils.getAsString(user, JSON_KEY_GENERIC_NAME);
+        String userEmail = Utils.getAsString(user, JSON_KEY_USER_EMAIL);
+        String userPhoneNumber = Utils.getAsString(user, JSON_KEY_USER_PHONE_NUMBER);
+
+        if (userId != null) {
+            String userLabel = userName != null ? userName : (userEmail != null ? userEmail : userId);
+
+            DiscoveryResultBuilder builder = initDiscoveryResultBuilder(DEVICE_USER, userId, userLabel);
+
+            if (userEmail != null) {
+                builder.withProperty(JSON_KEY_USER_EMAIL, userEmail);
+            }
+            if (userName != null) {
+                builder.withProperty(JSON_KEY_GENERIC_NAME, userName);
+            }
+            if (userPhoneNumber != null) {
+                builder.withProperty(JSON_KEY_USER_PHONE_NUMBER, userPhoneNumber);
+            }
+
+            thingDiscovered(builder.build());
+        }
     }
 }

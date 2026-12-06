@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -38,6 +38,13 @@ public class NoiseChannelHelper extends ChannelHelper {
 
     @Override
     protected @Nullable State internalGetDashboard(String channelId, Dashboard dashboard) {
-        return CHANNEL_VALUE.equals(channelId) ? toQuantityType(dashboard.getNoise(), MeasureClass.NOISE) : null;
+        return switch (channelId) {
+            case CHANNEL_VALUE -> toNoiseQuantity(dashboard.getNoise());
+            default -> super.internalGetDashboard(channelId, dashboard);
+        };
+    }
+
+    private @Nullable State toNoiseQuantity(@Nullable Double noise) {
+        return toQuantityType(noise, MeasureClass.NOISE.measureDefinition.unit);
     }
 }

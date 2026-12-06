@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -101,16 +101,10 @@ public enum WashingMachineChannelSelector implements ApplianceChannelSelector {
             return getTemperatureState(s);
         }
     },
-    SPINNING_SPEED("spinningSpeed", "spinningspeed", StringType.class, false, false) {
+    SPINNING_SPEED("spinningSpeed", "spinningspeed", QuantityType.class, false, false) {
         @Override
         public State getState(String s, @Nullable DeviceMetaData dmd, MieleTranslationProvider translationProvider) {
-            if ("0".equals(s)) {
-                return getState("Without spinning");
-            }
-            if ("256".equals(s)) {
-                return getState("Rinsing");
-            }
-            return getState(Integer.toString((Integer.valueOf(s))));
+            return getSpinningSpeedState(s);
         }
     },
     DOOR("signalDoor", "door", OpenClosedType.class, false, false) {
@@ -127,11 +121,24 @@ public enum WashingMachineChannelSelector implements ApplianceChannelSelector {
             return UnDefType.UNDEF;
         }
     },
+    INFO("signalInfo", "info", OnOffType.class, false, false) {
+        @Override
+        public State getState(String s, @Nullable DeviceMetaData dmd, MieleTranslationProvider translationProvider) {
+            return OnOffType.from("true".equals(s));
+        }
+    },
+    FAILURE("signalFailure", "failure", OnOffType.class, false, false) {
+        @Override
+        public State getState(String s, @Nullable DeviceMetaData dmd, MieleTranslationProvider translationProvider) {
+            return OnOffType.from("true".equals(s));
+        }
+    },
     SWITCH("", "switch", OnOffType.class, false, false),
     ENERGY_CONSUMPTION(EXTENDED_DEVICE_STATE_PROPERTY_NAME, ENERGY_CONSUMPTION_CHANNEL_ID, QuantityType.class, false,
             true),
     WATER_CONSUMPTION(EXTENDED_DEVICE_STATE_PROPERTY_NAME, WATER_CONSUMPTION_CHANNEL_ID, QuantityType.class, false,
-            true);
+            true),
+    LAUNDRY_WEIGHT(EXTENDED_DEVICE_STATE_PROPERTY_NAME, LAUNDRY_WEIGHT_CHANNEL_ID, QuantityType.class, false, true);
 
     private final Logger logger = LoggerFactory.getLogger(WashingMachineChannelSelector.class);
 
@@ -228,6 +235,16 @@ public enum WashingMachineChannelSelector implements ApplianceChannelSelector {
     public State getTemperatureState(String s) {
         try {
             return DeviceUtil.getTemperatureState(s);
+        } catch (NumberFormatException e) {
+            logger.warn("An exception occurred while converting '{}' into a State", s);
+            return UnDefType.UNDEF;
+        }
+    }
+
+    public State getSpinningSpeedState(String s) {
+        try {
+            int speed = Integer.parseInt(s);
+            return speed == 0 ? UnDefType.UNDEF : new QuantityType<>(speed, Units.RPM);
         } catch (NumberFormatException e) {
             logger.warn("An exception occurred while converting '{}' into a State", s);
             return UnDefType.UNDEF;

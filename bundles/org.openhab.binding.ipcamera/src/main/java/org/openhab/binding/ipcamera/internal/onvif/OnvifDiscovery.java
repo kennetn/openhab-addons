@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -22,6 +22,7 @@ import java.net.InetSocketAddress;
 import java.net.MalformedURLException;
 import java.net.NetworkInterface;
 import java.net.SocketException;
+import java.net.URI;
 import java.net.URL;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
@@ -67,7 +68,7 @@ public class OnvifDiscovery {
     private IpCameraDiscoveryService ipCameraDiscoveryService;
     private final Logger logger = LoggerFactory.getLogger(OnvifDiscovery.class);
     private final NetworkAddressService networkAddressService;
-    public ArrayList<DatagramPacket> listOfReplys = new ArrayList<DatagramPacket>(10);
+    public ArrayList<DatagramPacket> listOfReplys = new ArrayList<>(10);
 
     public OnvifDiscovery(NetworkAddressService networkAddressService,
             IpCameraDiscoveryService ipCameraDiscoveryService) {
@@ -183,7 +184,7 @@ public class OnvifDiscovery {
     }
 
     public String getBrandFromLoginPage(String hostname) throws IOException {
-        URL url = new URL("http://" + hostname);
+        URL url = URI.create("http://" + hostname).toURL();
         String brand = "onvif";
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         connection.setConnectTimeout(1000);

@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -29,15 +29,17 @@ import java.util.function.Predicate;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.util.StringContentProvider;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.StringRequestContent;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpStatus;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
 import org.openhab.binding.boschshc.internal.exceptions.BoschSHCException;
 import org.openhab.binding.boschshc.internal.serialization.GsonUtils;
+import org.openhab.binding.boschshc.internal.services.dto.BoschSHCServiceState;
+import org.openhab.binding.boschshc.internal.services.userstate.dto.UserStateServiceState;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -54,11 +56,22 @@ public class BoschHttpClient extends HttpClient {
 
     private final Logger logger = LoggerFactory.getLogger(getClass());
 
+    /**
+     * Default number of seconds for HTTP request timeouts
+     */
+    public static final long DEFAULT_TIMEOUT_SECONDS = 10;
+
+    /**
+     * The time unit used for default HTTP request timeouts
+     */
+    public static final TimeUnit DEFAULT_TIMEOUT_UNIT = TimeUnit.SECONDS;
+
     private final String ipAddress;
     private final String systemPassword;
 
-    public BoschHttpClient(String ipAddress, String systemPassword, SslContextFactory sslContextFactory) {
-        super(sslContextFactory);
+    public BoschHttpClient(String ipAddress, String systemPassword, SslContextFactory.Client sslContextFactory) {
+        super();
+        setSslContextFactory(sslContextFactory);
         this.ipAddress = ipAddress;
         this.systemPassword = systemPassword;
     }
@@ -99,7 +112,32 @@ public class BoschHttpClient extends HttpClient {
      * @return Bosch SHC URL for passed endpoint
      */
     public String getBoschShcUrl(String endpoint) {
-        return String.format("https://%s:8444/%s", this.ipAddress, endpoint);
+        String url = String.format("https://%s:8444/%s", this.ipAddress, endpoint);
+        return escapeURL(url);
+    }
+
+    /**
+     * Performs specific URL escaping required for certain Bosch SHC URLs.
+     * <p>
+     * In particular, hash characters in child device IDs must be escaped with <code>%23</code>.
+     * <p>
+     * Invalid example:
+     * 
+     * <pre>
+     * https://host:port/devices/hdm:ZigBee:70ac08fffe5294ea#3/services/PowerSwitch/state
+     * </pre>
+     * 
+     * Valid example:
+     * 
+     * <pre>
+     * https://host:port/devices/hdm:ZigBee:70ac08fffe5294ea%233/services/PowerSwitch/state
+     * </pre>
+     * 
+     * @param url the URL to be escaped
+     * @return the escaped URL
+     */
+    private String escapeURL(String url) {
+        return url.replace("#", "%23");
     }
 
     /**
@@ -129,6 +167,15 @@ public class BoschHttpClient extends HttpClient {
      */
     public String getServiceStateUrl(String serviceName, String deviceId) {
         return this.getBoschSmartHomeUrl(String.format("devices/%s/services/%s/state", deviceId, serviceName));
+    }
+
+    public <T extends BoschSHCServiceState> String getServiceStateUrl(String serviceName, String deviceId,
+            Class<T> serviceClass) {
+        if (serviceClass.isAssignableFrom(UserStateServiceState.class)) {
+            return this.getBoschSmartHomeUrl(String.format("userdefinedstates/%s/state", deviceId));
+        } else {
+            return getServiceStateUrl(serviceName, deviceId);
+        }
     }
 
     /**
@@ -238,8 +285,9 @@ public class BoschHttpClient extends HttpClient {
             items.put("certificate", "-----BEGIN CERTIFICATE-----\r" + publicCert + "\r-----END CERTIFICATE-----");
 
             String url = this.getPairingUrl();
-            Request request = this.createRequest(url, HttpMethod.POST, items).header("Systempassword",
-                    Base64.getEncoder().encodeToString(this.systemPassword.getBytes(StandardCharsets.UTF_8)));
+            Request request = this.createRequest(url, HttpMethod.POST, items);
+            request.headers(headers -> headers.put("Systempassword",
+                    Base64.getEncoder().encodeToString(this.systemPassword.getBytes(StandardCharsets.UTF_8))));
 
             contentResponse = request.send();
 
@@ -286,14 +334,23 @@ public class BoschHttpClient extends HttpClient {
     public Request createRequest(String url, HttpMethod method, @Nullable Object content) {
         logger.trace("Create request for http client {}", this);
 
-        Request request = this.newRequest(url).method(method).header("Content-Type", "application/json")
-                .header("api-version", "3.2") // see https://github.com/BoschSmartHome/bosch-shc-api-docs/issues/80
-                .timeout(10, TimeUnit.SECONDS); // Set default timeout
+        Request request = this.newRequest(url).method(method).timeout(DEFAULT_TIMEOUT_SECONDS, DEFAULT_TIMEOUT_UNIT); // Set
+                                                                                                                      // default
+                                                                                                                      // timeout
+        request.headers(headers -> {
+            headers.put("Content-Type", "application/json");
+            headers.put("api-version", "3.2"); // see https://github.com/BoschSmartHome/bosch-shc-api-docs/issues/80
+        });
 
         if (content != null) {
-            String body = GsonUtils.DEFAULT_GSON_INSTANCE.toJson(content);
-            logger.trace("create request for {} and content {}", url, content);
-            request = request.content(new StringContentProvider(body));
+            final String body;
+            if (content.getClass().isAssignableFrom(UserStateServiceState.class)) {
+                body = ((UserStateServiceState) content).getStateAsString();
+            } else {
+                body = GsonUtils.DEFAULT_GSON_INSTANCE.toJson(content);
+            }
+            logger.trace("create request for {} and content {}", url, body);
+            request = request.body(new StringRequestContent(body));
         } else {
             logger.trace("create request for {}", url);
         }

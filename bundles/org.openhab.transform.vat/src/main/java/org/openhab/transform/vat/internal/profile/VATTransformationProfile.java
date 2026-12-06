@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -15,6 +15,7 @@ package org.openhab.transform.vat.internal.profile;
 import static org.openhab.transform.vat.internal.VATTransformationConstants.*;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.openhab.core.i18n.LocaleProvider;
@@ -23,14 +24,16 @@ import org.openhab.core.library.types.QuantityType;
 import org.openhab.core.thing.profiles.ProfileCallback;
 import org.openhab.core.thing.profiles.ProfileContext;
 import org.openhab.core.thing.profiles.ProfileTypeUID;
-import org.openhab.core.thing.profiles.StateProfile;
+import org.openhab.core.thing.profiles.TimeSeriesProfile;
 import org.openhab.core.transform.TransformationException;
 import org.openhab.core.transform.TransformationHelper;
 import org.openhab.core.transform.TransformationService;
 import org.openhab.core.types.Command;
 import org.openhab.core.types.State;
+import org.openhab.core.types.TimeSeries;
 import org.openhab.core.types.Type;
 import org.openhab.core.types.UnDefType;
+import org.openhab.transform.vat.internal.RateProvider;
 import org.openhab.transform.vat.internal.config.VATConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,22 +44,24 @@ import org.slf4j.LoggerFactory;
  * @author Jacob Laursen - Initial contribution
  */
 @NonNullByDefault
-public class VATTransformationProfile implements StateProfile {
+public class VATTransformationProfile implements TimeSeriesProfile {
 
     private final Logger logger = LoggerFactory.getLogger(VATTransformationProfile.class);
 
     private final ProfileCallback callback;
     private final TransformationService service;
     private final LocaleProvider localeProvider;
-
-    private VATConfig configuration;
+    private final RateProvider rateProvider;
+    private final VATConfig configuration;
 
     public VATTransformationProfile(final ProfileCallback callback, final TransformationService service,
-            final ProfileContext context, LocaleProvider localeProvider) {
+            final ProfileContext context, final LocaleProvider localeProvider, final RateProvider rateProvider) {
         this.callback = callback;
         this.service = service;
         this.localeProvider = localeProvider;
-        this.configuration = context.getConfiguration().as(VATConfig.class);
+        this.rateProvider = rateProvider;
+
+        configuration = context.getConfiguration().as(VATConfig.class);
     }
 
     @Override
@@ -75,17 +80,25 @@ public class VATTransformationProfile implements StateProfile {
 
     @Override
     public void onCommandFromHandler(Command command) {
-        callback.sendCommand((Command) transformState(command));
+        callback.sendCommand((Command) transformState(command, Instant.now()));
     }
 
     @Override
     public void onStateUpdateFromHandler(State state) {
-        callback.sendUpdate((State) transformState(state));
+        callback.sendUpdate((State) transformState(state, Instant.now()));
     }
 
-    private Type transformState(Type state) {
+    @Override
+    public void onTimeSeriesFromHandler(TimeSeries timeSeries) {
+        TimeSeries transformedTimeSeries = new TimeSeries(timeSeries.getPolicy());
+        timeSeries.getStates().forEach(entry -> transformedTimeSeries.add(entry.timestamp(),
+                (State) transformState(entry.state(), entry.timestamp())));
+        callback.sendTimeSeries(transformedTimeSeries);
+    }
+
+    private Type transformState(Type state, Instant time) {
         String result = state.toFullString();
-        String percentage = getVATPercentage();
+        String percentage = getVATPercentage(time);
         try {
             result = TransformationHelper.transform(service, percentage, "%s", result);
         } catch (TransformationException e) {
@@ -101,23 +114,24 @@ public class VATTransformationProfile implements StateProfile {
             } else if (state instanceof UnDefType) {
                 resultType = UnDefType.valueOf(result);
             }
-            logger.debug("Transformed '{}' into '{}'", state, resultType);
+            logger.debug("Transformed '{}' into '{}' at {}", state, resultType, time);
         }
         return resultType;
     }
 
-    private String getVATPercentage() {
+    private String getVATPercentage(Instant time) {
         if (!configuration.percentage.isBlank()) {
             return getOverriddenVAT();
         }
 
         String country = localeProvider.getLocale().getCountry();
-        String rate = RATES.get(country);
+        BigDecimal rate = rateProvider.getPercentage(country, time);
+
         if (rate == null) {
-            logger.warn("No VAT rate for country {}", country);
+            logger.warn("No VAT rate for country {} at {}", country, time);
             return "0";
         }
-        return rate;
+        return rate.toString();
     }
 
     private String getOverriddenVAT() {

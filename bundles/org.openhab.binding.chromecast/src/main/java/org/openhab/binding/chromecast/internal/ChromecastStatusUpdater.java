@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -124,7 +124,7 @@ public class ChromecastStatusUpdater {
             name = new StringType(application.name);
             id = new StringType(application.id);
             statusText = new StringType(application.statusText);
-            idling = application.isIdleScreen ? OnOffType.ON : OnOffType.OFF;
+            idling = OnOffType.from(application.isIdleScreen);
         }
 
         callback.updateState(CHANNEL_APP_NAME, name);
@@ -142,7 +142,7 @@ public class ChromecastStatusUpdater {
         this.volume = value;
 
         callback.updateState(CHANNEL_VOLUME, value);
-        callback.updateState(CHANNEL_MUTE, volume.muted ? OnOffType.ON : OnOffType.OFF);
+        callback.updateState(CHANNEL_MUTE, OnOffType.from(volume.muted));
     }
 
     public void updateMediaStatus(final @Nullable MediaStatus mediaStatus) {
@@ -344,10 +344,10 @@ public class ChromecastStatusUpdater {
     }
 
     public void updateStatus(ThingStatus status) {
-        updateStatus(status, ThingStatusDetail.NONE, null);
+        callback.updateStatus(status);
     }
 
-    public void updateStatus(ThingStatus status, ThingStatusDetail statusDetail, @Nullable String description) {
-        callback.updateStatus(status, statusDetail, description);
+    public void updateStatus(ThingStatusDetail statusDetail, @Nullable String description) {
+        callback.updateStatus(statusDetail, description);
     }
 }

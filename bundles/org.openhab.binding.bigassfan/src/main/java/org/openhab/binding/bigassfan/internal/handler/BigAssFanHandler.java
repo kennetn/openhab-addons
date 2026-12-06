@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -26,8 +26,6 @@ import java.nio.BufferOverflowException;
 import java.nio.channels.IllegalBlockingModeException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.Arrays;
 import java.util.Collections;
@@ -104,8 +102,7 @@ public class BigAssFanHandler extends BaseThingHandler {
 
         if (!configuration.isValid()) {
             logger.debug("BigAssFanHandler config of {} is invalid. Check configuration", thing.getUID());
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "Invalid BigAssFan config. Check configuration.");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "Invalid BigAssFan config. Check configuration.");
             return;
         }
 
@@ -520,7 +517,7 @@ public class BigAssFanHandler extends BaseThingHandler {
         if ((isOffline() && getDetail() == ThingStatusDetail.NONE) || !isOffline()) {
             logger.debug("Changing status of {} from {}({}) to OFFLINE({})", thing.getUID(), getStatus(), getDetail(),
                     statusDetail);
-            updateStatus(ThingStatus.OFFLINE, statusDetail, statusMessage);
+            updateStatus(statusDetail, statusMessage);
             return;
         }
     }
@@ -748,7 +745,7 @@ public class BigAssFanHandler extends BaseThingHandler {
                 return;
             }
             logger.debug("Process fan power update for {}: {}", thing.getUID(), messageParts[3]);
-            OnOffType state = "ON".equalsIgnoreCase(messageParts[3]) ? OnOffType.ON : OnOffType.OFF;
+            OnOffType state = OnOffType.from("ON".equalsIgnoreCase(messageParts[3]));
             updateChannel(CHANNEL_FAN_POWER, state);
             fanStateMap.put(CHANNEL_FAN_POWER, state);
         }
@@ -781,7 +778,7 @@ public class BigAssFanHandler extends BaseThingHandler {
                 return;
             }
             logger.debug("Process fan auto update for {}: {}", thing.getUID(), messageParts[3]);
-            OnOffType state = "ON".equalsIgnoreCase(messageParts[3]) ? OnOffType.ON : OnOffType.OFF;
+            OnOffType state = OnOffType.from("ON".equalsIgnoreCase(messageParts[3]));
             updateChannel(CHANNEL_FAN_AUTO, state);
             fanStateMap.put(CHANNEL_FAN_AUTO, state);
         }
@@ -792,7 +789,7 @@ public class BigAssFanHandler extends BaseThingHandler {
                 return;
             }
             logger.debug("Process fan whoosh update for {}: {}", thing.getUID(), messageParts[4]);
-            OnOffType state = "ON".equalsIgnoreCase(messageParts[4]) ? OnOffType.ON : OnOffType.OFF;
+            OnOffType state = OnOffType.from("ON".equalsIgnoreCase(messageParts[4]));
             updateChannel(CHANNEL_FAN_WHOOSH, state);
             fanStateMap.put(CHANNEL_FAN_WHOOSH, state);
         }
@@ -803,7 +800,7 @@ public class BigAssFanHandler extends BaseThingHandler {
                 return;
             }
             logger.debug("Process fan wintermode update for {}: {}", thing.getUID(), messageParts[3]);
-            OnOffType state = "ON".equalsIgnoreCase(messageParts[3]) ? OnOffType.ON : OnOffType.OFF;
+            OnOffType state = OnOffType.from("ON".equalsIgnoreCase(messageParts[3]));
             updateChannel(CHANNEL_FAN_WINTERMODE, state);
             fanStateMap.put(CHANNEL_FAN_WINTERMODE, state);
         }
@@ -847,7 +844,7 @@ public class BigAssFanHandler extends BaseThingHandler {
                 return;
             }
             logger.debug("Process fan sleep mode for {}: {}", thing.getUID(), messageParts[3]);
-            OnOffType state = "ON".equalsIgnoreCase(messageParts[3]) ? OnOffType.ON : OnOffType.OFF;
+            OnOffType state = OnOffType.from("ON".equalsIgnoreCase(messageParts[3]));
             updateChannel(CHANNEL_FAN_SLEEP, state);
             fanStateMap.put(CHANNEL_FAN_SLEEP, state);
         }
@@ -880,7 +877,7 @@ public class BigAssFanHandler extends BaseThingHandler {
                 return;
             }
             logger.debug("Process light power update for {}: {}", thing.getUID(), messageParts[3]);
-            OnOffType state = "ON".equalsIgnoreCase(messageParts[3]) ? OnOffType.ON : OnOffType.OFF;
+            OnOffType state = OnOffType.from("ON".equalsIgnoreCase(messageParts[3]));
             updateChannel(CHANNEL_LIGHT_POWER, state);
             fanStateMap.put(CHANNEL_LIGHT_POWER, state);
         }
@@ -914,7 +911,7 @@ public class BigAssFanHandler extends BaseThingHandler {
                 return;
             }
             logger.debug("Process light auto update for {}: {}", thing.getUID(), messageParts[3]);
-            OnOffType state = "ON".equalsIgnoreCase(messageParts[3]) ? OnOffType.ON : OnOffType.OFF;
+            OnOffType state = OnOffType.from("ON".equalsIgnoreCase(messageParts[3]));
             updateChannel(CHANNEL_LIGHT_AUTO, state);
             fanStateMap.put(CHANNEL_LIGHT_AUTO, state);
         }
@@ -964,7 +961,7 @@ public class BigAssFanHandler extends BaseThingHandler {
                 return;
             }
             logger.debug("Process motion sensor update for {}: {}", thing.getUID(), messageParts[3]);
-            OnOffType state = "OCCUPIED".equalsIgnoreCase(messageParts[3]) ? OnOffType.ON : OnOffType.OFF;
+            OnOffType state = OnOffType.from("OCCUPIED".equalsIgnoreCase(messageParts[3]));
             updateChannel(CHANNEL_MOTION, state);
             fanStateMap.put(CHANNEL_MOTION, state);
         }
@@ -978,7 +975,7 @@ public class BigAssFanHandler extends BaseThingHandler {
             // (mac|name;TIME;VALUE;2017-03-26T14:06:27Z)
             try {
                 Instant instant = Instant.parse(messageParts[3]);
-                DateTimeType state = new DateTimeType(ZonedDateTime.ofInstant(instant, ZoneId.systemDefault()));
+                DateTimeType state = new DateTimeType(instant);
                 updateChannel(CHANNEL_TIME, state);
                 fanStateMap.put(CHANNEL_TIME, state);
             } catch (DateTimeParseException e) {

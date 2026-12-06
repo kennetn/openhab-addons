@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -23,11 +23,15 @@ import java.util.NoSuchElementException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.HttpClient;
+import org.eclipse.jetty.util.ssl.SslContextFactory;
+import org.openhab.binding.nikohomecontrol.internal.NikoHomeControlBindingConstants;
+import org.openhab.binding.nikohomecontrol.internal.SslContextProvider;
 import org.openhab.binding.nikohomecontrol.internal.protocol.nhc2.NikoHomeControlCommunication2;
 import org.openhab.core.i18n.TimeZoneProvider;
+import org.openhab.core.io.net.http.HttpClientFactory;
 import org.openhab.core.net.NetworkAddressService;
 import org.openhab.core.thing.Bridge;
-import org.openhab.core.thing.ThingStatus;
 import org.openhab.core.thing.ThingStatusDetail;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,6 +45,7 @@ import com.google.gson.JsonSyntaxException;
  * to the framework.
  *
  * @author Mark Herwege - Initial Contribution
+ * @author Mark Herwege - Add http connection to controller
  */
 @NonNullByDefault
 public class NikoHomeControlBridgeHandler2 extends NikoHomeControlBridgeHandler {
@@ -49,17 +54,20 @@ public class NikoHomeControlBridgeHandler2 extends NikoHomeControlBridgeHandler 
 
     private final Gson gson = new GsonBuilder().create();
 
-    NetworkAddressService networkAddressService;
+    private HttpClientFactory httpClientFactory;
+    private @Nullable HttpClient httpClient;
 
     public NikoHomeControlBridgeHandler2(Bridge nikoHomeControlBridge, NetworkAddressService networkAddressService,
-            TimeZoneProvider timeZoneProvider) {
-        super(nikoHomeControlBridge, timeZoneProvider);
-        this.networkAddressService = networkAddressService;
+            TimeZoneProvider timeZoneProvider, HttpClientFactory httpClientFactory) {
+        super(nikoHomeControlBridge, networkAddressService, timeZoneProvider);
+        this.httpClientFactory = httpClientFactory;
     }
 
     @Override
     public void initialize() {
         logger.debug("initializing NHC II bridge handler");
+
+        scheduler.submit(() -> getControllerId());
 
         Date expiryDate = getTokenExpiryDate();
         if (expiryDate == null) {
@@ -69,14 +77,14 @@ public class NikoHomeControlBridgeHandler2 extends NikoHomeControlBridgeHandler 
                 // advanced configuration, skipping token validation.
                 // This behavior would allow the same logic to be used (with profile UUID) as before token validation
                 // was introduced.
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.CONFIGURATION_ERROR,
+                updateStatus(ThingStatusDetail.OFFLINE.CONFIGURATION_ERROR,
                         "@text/offline.configuration-error.tokenEmpty");
                 return;
             }
         } else {
             Date now = new Date();
             if (expiryDate.before(now)) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.CONFIGURATION_ERROR,
+                updateStatus(ThingStatusDetail.OFFLINE.CONFIGURATION_ERROR,
                         "@text/offline.configuration-error.tokenExpired");
                 return;
             }
@@ -86,19 +94,40 @@ public class NikoHomeControlBridgeHandler2 extends NikoHomeControlBridgeHandler 
         addr = (addr == null) ? "unknown" : addr.replace(".", "_");
         String clientId = addr + "-" + thing.getUID().toString().replace(":", "_");
         try {
-            nhcComm = new NikoHomeControlCommunication2(this, clientId, scheduler);
+            HttpClient httpClient = this.httpClient;
+            if (httpClient == null) {
+                SslContextFactory.Client sslContextFactory = SslContextProvider.getSslContextFactory();
+                httpClient = httpClientFactory.createHttpClient(NikoHomeControlBindingConstants.BINDING_ID,
+                        sslContextFactory);
+                this.httpClient = httpClient;
+            }
+            nhcComm = new NikoHomeControlCommunication2(this, clientId, scheduler, httpClient);
             startCommunication();
         } catch (CertificateException e) {
             // this should not happen unless there is a programming error
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR,
-                    "@text/offline.communication-error");
+            updateStatus(ThingStatusDetail.OFFLINE.COMMUNICATION_ERROR, "@text/offline.communication-error");
             return;
         }
     }
 
     @Override
+    public void dispose() {
+        // stop the communication first, it uses the http client
+        super.dispose();
+        HttpClient httpClient = this.httpClient;
+        if (httpClient != null) {
+            try {
+                httpClient.stop();
+            } catch (Exception e) {
+                // Nothing to do
+            }
+        }
+        this.httpClient = null;
+    }
+
+    @Override
     protected void updateProperties() {
-        Map<String, String> properties = new HashMap<>();
+        Map<String, String> properties = new HashMap<>(thing.getProperties());
 
         NikoHomeControlCommunication2 comm = (NikoHomeControlCommunication2) nhcComm;
         if (comm != null) {

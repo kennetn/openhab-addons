@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -19,21 +19,15 @@ import static org.openhab.binding.shelly.internal.util.ShellyUtils.*;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.http.HttpHeader;
-import org.eclipse.jetty.http.HttpMethod;
-import org.eclipse.jetty.http.HttpStatus;
 import org.openhab.binding.shelly.internal.api.ShellyApiException;
 import org.openhab.binding.shelly.internal.api.ShellyApiInterface;
-import org.openhab.binding.shelly.internal.api.ShellyApiResult;
 import org.openhab.binding.shelly.internal.api.ShellyDeviceProfile;
 import org.openhab.binding.shelly.internal.api.ShellyHttpClient;
 import org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.ShellyOtaCheckResult;
@@ -41,6 +35,7 @@ import org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.ShellyRollerSt
 import org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.ShellySendKeyList;
 import org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.ShellySenseKeyCode;
 import org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.ShellySettingsDevice;
+import org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.ShellySettingsDimmer;
 import org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.ShellySettingsLight;
 import org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.ShellySettingsLogin;
 import org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.ShellySettingsStatus;
@@ -50,10 +45,11 @@ import org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.ShellyStatusLi
 import org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.ShellyStatusRelay;
 import org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.ShellyStatusSensor;
 import org.openhab.binding.shelly.internal.api1.Shelly1ApiJsonDTO.ShellyThermnostat;
-import org.openhab.binding.shelly.internal.config.ShellyThingConfiguration;
+import org.openhab.binding.shelly.internal.config.ShellyApiConfiguration;
 import org.openhab.binding.shelly.internal.handler.ShellyThingInterface;
 import org.openhab.core.library.unit.ImperialUnits;
 import org.openhab.core.library.unit.SIUnits;
+import org.openhab.core.thing.ThingTypeUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -61,19 +57,16 @@ import com.google.gson.JsonSyntaxException;
 
 /**
  * {@link Shelly1HttpApi} wraps the Shelly REST API and provides various low level function to access the device api
- * (not
- * cloud api).
+ * (not cloud api).
  *
  * @author Markus Michels - Initial contribution
  */
 @NonNullByDefault
 public class Shelly1HttpApi extends ShellyHttpClient implements ShellyApiInterface {
     private final Logger logger = LoggerFactory.getLogger(Shelly1HttpApi.class);
-    private final ShellyDeviceProfile profile;
 
-    public Shelly1HttpApi(String thingName, ShellyThingInterface thing) {
-        super(thingName, thing);
-        profile = thing.getProfile();
+    public Shelly1HttpApi(String thingName, ShellyApiConfiguration config, ShellyThingInterface thing) {
+        super(thingName, config, thing);
     }
 
     /**
@@ -83,15 +76,29 @@ public class Shelly1HttpApi extends ShellyHttpClient implements ShellyApiInterfa
      * @param config Thing Configuration
      * @param httpClient HTTP Client to be passed to ShellyHttpClient
      */
-    public Shelly1HttpApi(String thingName, ShellyThingConfiguration config, HttpClient httpClient) {
+    public Shelly1HttpApi(String thingName, ShellyApiConfiguration config, HttpClient httpClient) {
         super(thingName, config, httpClient);
-        this.profile = new ShellyDeviceProfile();
+    }
+
+    @Override
+    public void initialize() {
     }
 
     @Override
     public ShellySettingsDevice getDeviceInfo() throws ShellyApiException {
         ShellySettingsDevice info = callApi(SHELLY_URL_DEVINFO, ShellySettingsDevice.class);
         info.gen = 1;
+        basicAuth = getBool(info.auth);
+
+        if (getString(info.mode).isEmpty()) { // older Gen1 Firmware
+            if (getInteger(info.numRollers) > 0) {
+                info.mode = SHELLY_CLASS_ROLLER;
+            } else if (getInteger(info.numOutputs) > 0) {
+                info.mode = SHELLY_CLASS_RELAY;
+            } else {
+                info.mode = "";
+            }
+        }
         return info;
     }
 
@@ -113,7 +120,14 @@ public class Shelly1HttpApi extends ShellyHttpClient implements ShellyApiInterfa
      * @throws ShellyApiException
      */
     @Override
-    public ShellyDeviceProfile getDeviceProfile(String thingType) throws ShellyApiException {
+    public ShellyDeviceProfile getDeviceProfile(ThingTypeUID thingTypeUID, @Nullable ShellySettingsDevice device)
+            throws ShellyApiException {
+        if (device != null) {
+            profile.device = device;
+        }
+        if (profile.device.type == null) {
+            profile.device = getDeviceInfo();
+        }
         String json = httpRequest(SHELLY_URL_SETTINGS);
         if (json.contains("\"type\":\"SHDM-")) {
             logger.trace("{}: Detected a Shelly Dimmer: fix Json (replace lights[] tag with dimmers[]", thingName);
@@ -121,10 +135,10 @@ public class Shelly1HttpApi extends ShellyHttpClient implements ShellyApiInterfa
         }
 
         // Map settings to device profile for Light and Sense
-        profile.initialize(thingType, json);
+        profile.initialize(thingTypeUID, json, profile.device);
 
         // 2nd level initialization
-        profile.thingName = profile.hostname;
+        profile.thingName = profile.device.hostname;
         if (profile.isLight && (profile.numMeters == 0)) {
             logger.debug("{}: Get number of meters from light status", thingName);
             ShellyStatusLight status = getLightStatus();
@@ -168,23 +182,27 @@ public class Shelly1HttpApi extends ShellyHttpClient implements ShellyApiInterfa
     }
 
     @Override
-    public ShellyStatusRelay getRelayStatus(int relayIndex) throws ShellyApiException {
-        return callApi(SHELLY_URL_STATUS_RELEAY + "/" + relayIndex, ShellyStatusRelay.class);
-    }
-
-    @Override
     public void setRelayTurn(int id, String turnMode) throws ShellyApiException {
-        callApi(getControlUriPrefix(id) + "?" + SHELLY_LIGHT_TURN + "=" + turnMode.toLowerCase(), String.class);
+        callApi(getControlUriPrefix(id) + "?" + SHELLY_LIGHT_TURN + "=" + turnMode.toLowerCase(Locale.ROOT),
+                String.class);
     }
 
     @Override
     public void resetMeterTotal(int id) throws ShellyApiException {
-        callApi(SHELLY_URL_STATUS_EMETER + "/" + id + "?reset_totals=true", ShellyStatusRelay.class);
+        if (profile.is3EM) {
+            // 3EM exposes a single device-level reset switch, but the Gen1 API resets one phase per
+            // call, so iterate all phases
+            for (int phase = 0; phase < profile.numMeters; phase++) {
+                callApi(SHELLY_URL_STATUS_EMETER + "/" + phase + "?reset_totals=true", ShellyStatusRelay.class);
+            }
+        } else {
+            callApi(SHELLY_URL_STATUS_EMETER + "/" + id + "?reset_totals=true", ShellyStatusRelay.class);
+        }
     }
 
     @Override
     public ShellyShortLightStatus setLightTurn(int id, String turnMode) throws ShellyApiException {
-        return callApi(getControlUriPrefix(id) + "?" + SHELLY_LIGHT_TURN + "=" + turnMode.toLowerCase(),
+        return callApi(getControlUriPrefix(id) + "?" + SHELLY_LIGHT_TURN + "=" + turnMode.toLowerCase(Locale.ROOT),
                 ShellyShortLightStatus.class);
     }
 
@@ -232,7 +250,7 @@ public class Shelly1HttpApi extends ShellyHttpClient implements ShellyApiInterfa
             status.charger = profile.settings.externalPower != 0;
         }
         if (status.tmp != null && status.tmp.tC == null && status.tmp.value != null) { // Motion is is missing tC and tF
-            status.tmp.tC = getString(status.tmp.units).toUpperCase().equals(SHELLY_TEMP_FAHRENHEIT)
+            status.tmp.tC = getString(status.tmp.units).toUpperCase(Locale.ROOT).equals(SHELLY_TEMP_FAHRENHEIT)
                     ? ImperialUnits.FAHRENHEIT.getConverterTo(SIUnits.CELSIUS).convert(status.tmp.value).doubleValue()
                     : status.tmp.value;
         }
@@ -257,39 +275,36 @@ public class Shelly1HttpApi extends ShellyHttpClient implements ShellyApiInterfa
     }
 
     @Override
-    public void setValveTemperature(int valveId, int value) throws ShellyApiException {
-        request("/thermostat/" + valveId + "?target_t_enabled=1&target_t=" + value);
+    public void setValveTemperature(int valveId, double value) throws ShellyApiException {
+        httpRequest("/thermostat/" + valveId + "?target_t_enabled=1&target_t=" + value);
     }
 
     @Override
     public void setValveMode(int valveId, boolean auto) throws ShellyApiException {
-        String uri = "/settings/thermostat/" + valveId + "?target_t_enabled=" + (auto ? "1" : "0");
-        if (auto && profile.settings.thermostats != null) {
-            uri = uri + "&target_t=" + getDouble(profile.settings.thermostats.get(0).targetTemp.value);
-        }
-        httpRequest(uri); // percentage to open the valve
+        httpRequest("/settings/thermostat/" + valveId + "?schedule=" + (auto ? "1" : "0"));
     }
 
     @Override
     public void setValveProfile(int valveId, int value) throws ShellyApiException {
         String uri = "/settings/thermostat/" + valveId + "?";
-        request(uri + (value == 0 ? "schedule=0" : "schedule=1&schedule_profile=" + value));
+        httpRequest(uri + (value == 0 ? "schedule=0" : "schedule=1&schedule_profile=" + value));
     }
 
     @Override
     public void setValvePosition(int valveId, double value) throws ShellyApiException {
-        request("/thermostat/" + valveId + "?pos=" + value); // percentage to open the valve
+        httpRequest("/thermostat/" + valveId + "?pos=" + value); // percentage to open the valve
     }
 
     @Override
     public void setValveBoostTime(int valveId, int value) throws ShellyApiException {
-        request("/settings/thermostat/" + valveId + "?boost_minutes=" + value);
+        httpRequest("/settings/thermostat/" + valveId + "?boost_minutes=" + value);
     }
 
     @Override
     public void startValveBoost(int valveId, int value) throws ShellyApiException {
-        if (profile.settings.thermostats != null) {
-            ShellyThermnostat t = profile.settings.thermostats.get(0);
+        List<ShellyThermnostat> thermostats = profile.settings.thermostats;
+        if (thermostats != null) {
+            ShellyThermnostat t = thermostats.get(0);
             int minutes = value != -1 ? value : getInteger(t.boostMinutes);
             httpRequest("/thermostat/0?boost_minutes=" + minutes);
         }
@@ -342,8 +357,8 @@ public class Shelly1HttpApi extends ShellyHttpClient implements ShellyApiInterfa
     }
 
     @Override
-    public String deviceReboot() throws ShellyApiException {
-        return callApi(SHELLY_URL_RESTART, String.class);
+    public void deviceReboot() throws ShellyApiException {
+        callApi(SHELLY_URL_RESTART, String.class);
     }
 
     @Override
@@ -405,10 +420,10 @@ public class Shelly1HttpApi extends ShellyHttpClient implements ShellyApiInterfa
      */
     @Override
     public void setLightMode(String mode) throws ShellyApiException {
-        if (!mode.isEmpty() && !profile.mode.equals(mode)) {
+        if (!mode.isEmpty() && !profile.device.mode.equals(mode)) {
             setLightSetting(SHELLY_API_MODE, mode);
-            profile.mode = mode;
-            profile.inColor = profile.isLight && profile.mode.equalsIgnoreCase(SHELLY_MODE_COLOR);
+            profile.device.mode = mode;
+            profile.inColor = profile.isLight && mode.equalsIgnoreCase(SHELLY_MODE_COLOR);
         }
     }
 
@@ -475,10 +490,9 @@ public class Shelly1HttpApi extends ShellyHttpClient implements ShellyApiInterfa
      *            plain or hex64 format
      *
      * @throws ShellyApiException
-     * @throws IllegalArgumentException
      */
     @Override
-    public void sendIRKey(String keyCode) throws ShellyApiException, IllegalArgumentException {
+    public void sendIRKey(String keyCode) throws ShellyApiException {
         String type = "";
         if (profile.irCodes.containsKey(keyCode)) {
             type = SHELLY_IR_CODET_STORED;
@@ -501,6 +515,11 @@ public class Shelly1HttpApi extends ShellyHttpClient implements ShellyApiInterfa
 
     public void setSenseSetting(String setting, String value) throws ShellyApiException {
         httpRequest(SHELLY_URL_SETTINGS + "?" + setting + "=" + value);
+    }
+
+    @Override
+    public void loraSendData(int id, String data) throws ShellyApiException {
+        throw new ShellyApiException("Request not supported");
     }
 
     /**
@@ -526,8 +545,9 @@ public class Shelly1HttpApi extends ShellyHttpClient implements ShellyApiInterfa
     }
 
     private void setDimmerEvents() throws ShellyApiException {
-        if (profile.settings.dimmers != null) {
-            int sz = profile.settings.dimmers.size();
+        List<ShellySettingsDimmer> dimmers = profile.settings.dimmers;
+        if (dimmers != null) {
+            int sz = dimmers.size();
             for (int i = 0; i < sz; i++) {
                 setEventUrls(i);
             }
@@ -541,6 +561,16 @@ public class Shelly1HttpApi extends ShellyHttpClient implements ShellyApiInterfa
         throw new ShellyApiException("Request not supported");
     }
 
+    @Override
+    public void setPresenceSensor(boolean enable) throws ShellyApiException {
+        throw new ShellyApiException("Request not supported");
+    }
+
+    @Override
+    public void setFloodConfig(int id, @Nullable String alarmMode, int reportHoldoff) throws ShellyApiException {
+        throw new ShellyApiException("Request not supported");
+    }
+
     /**
      * Set sensor Action URLs
      *
@@ -549,7 +579,8 @@ public class Shelly1HttpApi extends ShellyHttpClient implements ShellyApiInterfa
     private void setSensorEventUrls() throws ShellyApiException, ShellyApiException {
         if (profile.isSensor) {
             logger.debug("{}: Set Sensor Reporting URL", thingName);
-            setEventUrl(config.eventsSensorReport, SHELLY_EVENT_SENSORREPORT, SHELLY_EVENT_DARK, SHELLY_EVENT_TWILIGHT,
+            boolean enable = !config.getEnableCoIOT() && config.getEventsSensorReport();
+            setEventUrl(enable, SHELLY_EVENT_SENSORREPORT, SHELLY_EVENT_DARK, SHELLY_EVENT_TWILIGHT,
                     SHELLY_EVENT_FLOOD_DETECTED, SHELLY_EVENT_FLOOD_GONE, SHELLY_EVENT_OPEN, SHELLY_EVENT_CLOSE,
                     SHELLY_EVENT_VIBRATION, SHELLY_EVENT_ALARM_MILD, SHELLY_EVENT_ALARM_HEAVY, SHELLY_EVENT_ALARM_OFF,
                     SHELLY_EVENT_TEMP_OVER, SHELLY_EVENT_TEMP_UNDER);
@@ -563,40 +594,44 @@ public class Shelly1HttpApi extends ShellyHttpClient implements ShellyApiInterfa
      * @throws ShellyApiException
      */
     private void setEventUrls(Integer index) throws ShellyApiException {
+        // When CoIoT is active all event type flags are forced to false so that any
+        // previously registered action URLs are cleared from the device.
+        boolean coiot = config.getEnableCoIOT();
         if (profile.isRoller) {
-            setEventUrl(EVENT_TYPE_ROLLER, 0, config.eventsRoller, SHELLY_EVENT_ROLLER_OPEN, SHELLY_EVENT_ROLLER_CLOSE,
-                    SHELLY_EVENT_ROLLER_STOP);
+            setEventUrl(EVENT_TYPE_ROLLER, 0, !coiot && config.getEventsRoller(), SHELLY_EVENT_ROLLER_OPEN,
+                    SHELLY_EVENT_ROLLER_CLOSE, SHELLY_EVENT_ROLLER_STOP);
         } else if (profile.isDimmer) {
             // 2 set of URLs
-            setEventUrl(EVENT_TYPE_LIGHT, index, config.eventsButton, SHELLY_EVENT_BTN1_ON, SHELLY_EVENT_BTN1_OFF,
-                    SHELLY_EVENT_BTN2_ON, SHELLY_EVENT_BTN2_OFF);
-            setEventUrl(EVENT_TYPE_LIGHT, index, config.eventsPush, SHELLY_EVENT_SHORTPUSH1, SHELLY_EVENT_LONGPUSH1,
-                    SHELLY_EVENT_SHORTPUSH2, SHELLY_EVENT_LONGPUSH2);
+            setEventUrl(EVENT_TYPE_LIGHT, index, !coiot && config.getEventsButton(), SHELLY_EVENT_BTN1_ON,
+                    SHELLY_EVENT_BTN1_OFF, SHELLY_EVENT_BTN2_ON, SHELLY_EVENT_BTN2_OFF);
+            setEventUrl(EVENT_TYPE_LIGHT, index, !coiot && config.getEventsPush(), SHELLY_EVENT_SHORTPUSH1,
+                    SHELLY_EVENT_LONGPUSH1, SHELLY_EVENT_SHORTPUSH2, SHELLY_EVENT_LONGPUSH2);
 
             // Relay output
-            setEventUrl(EVENT_TYPE_LIGHT, index, config.eventsSwitch, SHELLY_EVENT_OUT_ON, SHELLY_EVENT_OUT_OFF);
+            setEventUrl(EVENT_TYPE_LIGHT, index, !coiot && config.getEventsSwitch(), SHELLY_EVENT_OUT_ON,
+                    SHELLY_EVENT_OUT_OFF);
         } else if (profile.hasRelays) {
             // Standard relays: btn_xxx, out_xxx, short/longpush URLs
-            setEventUrl(EVENT_TYPE_RELAY, index, config.eventsButton, SHELLY_EVENT_BTN_ON, SHELLY_EVENT_BTN_OFF);
-            setEventUrl(EVENT_TYPE_RELAY, index, config.eventsPush, SHELLY_EVENT_SHORTPUSH, SHELLY_EVENT_LONGPUSH);
-            setEventUrl(EVENT_TYPE_RELAY, index, config.eventsSwitch, SHELLY_EVENT_OUT_ON, SHELLY_EVENT_OUT_OFF);
+            setEventUrl(EVENT_TYPE_RELAY, index, !coiot && config.getEventsButton(), SHELLY_EVENT_BTN_ON,
+                    SHELLY_EVENT_BTN_OFF);
+            setEventUrl(EVENT_TYPE_RELAY, index, !coiot && config.getEventsPush(), SHELLY_EVENT_SHORTPUSH,
+                    SHELLY_EVENT_LONGPUSH);
+            setEventUrl(EVENT_TYPE_RELAY, index, !coiot && config.getEventsSwitch(), SHELLY_EVENT_OUT_ON,
+                    SHELLY_EVENT_OUT_OFF);
         } else if (profile.isLight) {
             // Duo, Bulb
-            setEventUrl(EVENT_TYPE_LIGHT, index, config.eventsSwitch, SHELLY_EVENT_OUT_ON, SHELLY_EVENT_OUT_OFF);
+            setEventUrl(EVENT_TYPE_LIGHT, index, !coiot && config.getEventsSwitch(), SHELLY_EVENT_OUT_ON,
+                    SHELLY_EVENT_OUT_OFF);
         }
     }
 
     private void setEventUrl(boolean enabled, String... eventTypes) throws ShellyApiException {
-        if (config.localIp.isEmpty()) {
-            throw new ShellyApiException(thingName + ": Local IP address was not detected, can't build Callback URL");
-        }
         for (String eventType : eventTypes) {
             if (profile.containsEventUrl(eventType)) {
                 // H&T adds the type=xx to report_url itself, so we need to ommit here
                 String eclass = profile.isSensor ? EVENT_TYPE_SENSORDATA : eventType;
                 String urlParm = eventType.contains("temp") || profile.isHT ? "" : "?type=" + eventType;
-                String callBackUrl = "http://" + config.localIp + ":" + config.localPort + SHELLY1_CALLBACK_URI + "/"
-                        + profile.thingName + "/" + eclass + urlParm;
+                String callBackUrl = config.getEventCallbackUrl() + profile.thingName + "/" + eclass + urlParm;
                 String newUrl = enabled ? callBackUrl : SHELLY_NULL_URL;
                 String testUrl = "\"" + mkEventUrl(eventType) + "\":\"" + newUrl + "\"";
                 if (!enabled && !profile.settingsJson.contains(testUrl)) {
@@ -617,8 +652,8 @@ public class Shelly1HttpApi extends ShellyHttpClient implements ShellyApiInterfa
             throws ShellyApiException {
         for (String eventType : eventTypes) {
             if (profile.containsEventUrl(eventType)) {
-                String callBackUrl = "http://" + config.localIp + ":" + config.localPort + SHELLY1_CALLBACK_URI + "/"
-                        + profile.thingName + "/" + deviceClass + "/" + index + "?type=" + eventType;
+                String callBackUrl = config.getEventCallbackUrl() + profile.thingName + "/" + deviceClass + "/" + index
+                        + "?type=" + eventType;
                 String newUrl = enabled ? callBackUrl : SHELLY_NULL_URL;
                 String test = "\"" + mkEventUrl(eventType) + "\":\"" + callBackUrl + "\"";
                 if (!enabled && !profile.settingsJson.contains(test)) {
@@ -641,86 +676,6 @@ public class Shelly1HttpApi extends ShellyHttpClient implements ShellyApiInterfa
         return eventType + SHELLY_EVENTURL_SUFFIX;
     }
 
-    /**
-     * Submit GET request and return response, check for invalid responses
-     *
-     * @param uri: URI (e.g. "/settings")
-     */
-    @Override
-    public <T> T callApi(String uri, Class<T> classOfT) throws ShellyApiException {
-        String json = request(uri);
-        return fromJson(gson, json, classOfT);
-    }
-
-    private String request(String uri) throws ShellyApiException {
-        ShellyApiResult apiResult = new ShellyApiResult();
-        int retries = 3;
-        boolean timeout = false;
-        while (retries > 0) {
-            try {
-                apiResult = innerRequest(HttpMethod.GET, uri);
-                if (timeout) {
-                    logger.debug("{}: API timeout #{}/{} recovered ({})", thingName, timeoutErrors, timeoutsRecovered,
-                            apiResult.getUrl());
-                    timeoutsRecovered++;
-                }
-                return apiResult.response; // successful
-            } catch (ShellyApiException e) {
-                if ((!e.isTimeout() && !apiResult.isHttpServerError()) || profile.hasBattery || (retries == 0)) {
-                    // Sensor in sleep mode or API exception for non-battery device or retry counter expired
-                    throw e; // non-timeout exception
-                }
-
-                timeout = true;
-                retries--;
-                timeoutErrors++; // count the retries
-                logger.debug("{}: API Timeout, retry #{} ({})", thingName, timeoutErrors, e.toString());
-            }
-        }
-        throw new ShellyApiException("API Timeout or inconsistent result"); // successful
-    }
-
-    private ShellyApiResult innerRequest(HttpMethod method, String uri) throws ShellyApiException {
-        Request request = null;
-        String url = "http://" + config.deviceIp + uri;
-        ShellyApiResult apiResult = new ShellyApiResult(method.toString(), url);
-
-        try {
-            request = httpClient.newRequest(url).method(method.toString()).timeout(SHELLY_API_TIMEOUT_MS,
-                    TimeUnit.MILLISECONDS);
-
-            if (!config.userId.isEmpty()) {
-                String value = config.userId + ":" + config.password;
-                request.header(HTTP_HEADER_AUTH,
-                        HTTP_AUTH_TYPE_BASIC + " " + Base64.getEncoder().encodeToString(value.getBytes()));
-            }
-            request.header(HttpHeader.ACCEPT, CONTENT_TYPE_JSON);
-            logger.trace("{}: HTTP {} for {}", thingName, method, url);
-
-            // Do request and get response
-            ContentResponse contentResponse = request.send();
-            apiResult = new ShellyApiResult(contentResponse);
-            String response = contentResponse.getContentAsString().replace("\t", "").replace("\r\n", "").trim();
-            logger.trace("{}: HTTP Response {}: {}", thingName, contentResponse.getStatus(), response);
-
-            // validate response, API errors are reported as Json
-            if (contentResponse.getStatus() != HttpStatus.OK_200) {
-                throw new ShellyApiException(apiResult);
-            }
-            if (response.isEmpty() || !response.startsWith("{") && !response.startsWith("[") && !url.contains("/debug/")
-                    && !url.contains("/sta_cache_reset")) {
-                throw new ShellyApiException("Unexpected response: " + response);
-            }
-        } catch (ExecutionException | InterruptedException | TimeoutException | IllegalArgumentException e) {
-            ShellyApiException ex = new ShellyApiException(apiResult, e);
-            if (!ex.isTimeout()) { // will be handled by the caller
-                logger.trace("{}: API call returned exception", thingName, ex);
-            }
-            throw ex;
-        }
-        return apiResult;
-    }
-
     @Override
     public String getControlUriPrefix(Integer id) {
         String uri = "";
@@ -738,16 +693,6 @@ public class Shelly1HttpApi extends ShellyHttpClient implements ShellyApiInterfa
         }
         uri = uri + "/" + id;
         return uri;
-    }
-
-    @Override
-    public int getTimeoutErrors() {
-        return timeoutErrors;
-    }
-
-    @Override
-    public int getTimeoutsRecovered() {
-        return timeoutsRecovered;
     }
 
     @Override

@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -27,12 +27,14 @@ import org.openhab.core.thing.ThingUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import tuwien.auto.calimero.Connection.BlockingMode;
-import tuwien.auto.calimero.KNXException;
-import tuwien.auto.calimero.link.KNXNetworkLink;
-import tuwien.auto.calimero.link.KNXNetworkLinkFT12;
-import tuwien.auto.calimero.link.medium.TPSettings;
-import tuwien.auto.calimero.serial.FT12Connection;
+import io.calimero.Connection.BlockingMode;
+import io.calimero.KNXException;
+import io.calimero.KNXIllegalArgumentException;
+import io.calimero.link.KNXNetworkLink;
+import io.calimero.link.KNXNetworkLinkFT12;
+import io.calimero.link.medium.TPSettings;
+import io.calimero.secure.Security;
+import io.calimero.serial.FT12Connection;
 
 /**
  * Serial specific {@link AbstractKNXClient} implementation.
@@ -43,7 +45,7 @@ import tuwien.auto.calimero.serial.FT12Connection;
 @NonNullByDefault
 public class SerialClient extends AbstractKNXClient {
 
-    private static final String CALIMERO_ERROR_CANNOT_OPEN_PORT = "failed to open serial port";
+    private static final String CALIMERO_ERROR_CANNOT_OPEN_PORT = "opening device ";
 
     private final Logger logger = LoggerFactory.getLogger(SerialClient.class);
 
@@ -53,19 +55,19 @@ public class SerialClient extends AbstractKNXClient {
 
     public SerialClient(int autoReconnectPeriod, ThingUID thingUID, int responseTimeout, int readingPause,
             int readRetriesLimit, ScheduledExecutorService knxScheduler, String serialPort, boolean useCemi,
-            SerialPortManager serialPortManager, CommandExtensionData commandExtensionData,
+            SerialPortManager serialPortManager, CommandExtensionData commandExtensionData, Security openhabSecurity,
             StatusUpdateCallback statusUpdateCallback) {
         super(autoReconnectPeriod, thingUID, responseTimeout, readingPause, readRetriesLimit, knxScheduler,
-                commandExtensionData, statusUpdateCallback);
+                commandExtensionData, openhabSecurity, statusUpdateCallback);
         this.serialPortManager = serialPortManager;
         this.serialPort = serialPort;
         this.useCemi = useCemi;
     }
 
     /**
-     * try autodetection of cEMI devices via the PEI identification frame
+     * try automatic detection of cEMI devices via the PEI identification frame
      *
-     * @implNote This is based on an vendor specific extension and may not work for other devices.
+     * @implNote This is based on a vendor specific extension and may not work for other devices.
      */
     protected boolean detectCemi() throws InterruptedException {
         final byte[] peiIdentifyReqFrame = { (byte) 0xa7 };
@@ -75,7 +77,7 @@ public class SerialClient extends AbstractKNXClient {
         logger.trace("Checking for cEMI support");
 
         try (FT12Connection serialConnection = new FT12Connection(serialPort)) {
-            final CompletableFuture<byte[]> frameListener = new CompletableFuture<byte[]>();
+            final CompletableFuture<byte[]> frameListener = new CompletableFuture<>();
             serialConnection.addConnectionListener(frameReceived -> {
                 final byte[] content = frameReceived.getFrameBytes();
                 if ((content.length > 0) && (content[0] == peiIdentifyCon)) {
@@ -92,14 +94,14 @@ public class SerialClient extends AbstractKNXClient {
                 // content[1..2] physical address
                 // content[3..8] serial no
                 //
-                // Weinzierl adds 2 extra bytes, 0x0004 for capablity cEMI,
+                // Weinzierl adds 2 extra bytes, 0x0004 for capability cEMI,
                 // see "Weinzierl KNX BAOS Starter Kit, User Guide"
                 if (0 == content[9] && 4 == content[10]) {
                     logger.debug("Detected device with cEMI support");
                     return true;
                 }
             }
-        } catch (final ExecutionException | TimeoutException | KNXException na) {
+        } catch (final ExecutionException | TimeoutException | KNXException | KNXIllegalArgumentException na) {
             if (logger.isTraceEnabled()) {
                 logger.trace("Exception detecting cEMI: ", na);
             }
@@ -118,7 +120,7 @@ public class SerialClient extends AbstractKNXClient {
             }
             logger.debug("Establishing connection to KNX bus through FT1.2 on serial port {}{}{}", serialPort,
                     (useCemiL ? " using cEMI" : ""), ((useCemiL != useCemi) ? " (autodetected)" : ""));
-            // CEMI support by Calimero library, userful for newer serial devices like KNX RF sticks, kBerry,
+            // CEMI support by Calimero library, useful for newer serial devices like KNX RF sticks, kBerry,
             // etc.; default is still old EMI frame format
             if (useCemiL) {
                 return KNXNetworkLinkFT12.newCemiLink(serialPort, new TPSettings());

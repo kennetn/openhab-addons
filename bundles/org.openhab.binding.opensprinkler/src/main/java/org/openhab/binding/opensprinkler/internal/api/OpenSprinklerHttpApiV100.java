@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -27,10 +27,10 @@ import javax.measure.quantity.Time;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.util.StringContentProvider;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.StringRequestContent;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpMethod;
 import org.openhab.binding.opensprinkler.internal.OpenSprinklerState;
@@ -233,10 +233,10 @@ class OpenSprinklerHttpApiV100 implements OpenSprinklerApi {
     @Override
     public QuantityType<Time> getRainDelay() {
         if (state.jcReply.rdst == 0) {
-            return new QuantityType<Time>(0, Units.SECOND);
+            return new QuantityType<>(0, Units.SECOND);
         }
         long remainingTime = state.jcReply.rdst - state.jcReply.devt;
-        return new QuantityType<Time>(remainingTime, Units.SECOND);
+        return new QuantityType<>(remainingTime, Units.SECOND);
     }
 
     /**
@@ -379,30 +379,42 @@ class OpenSprinklerHttpApiV100 implements OpenSprinklerApi {
             } else {
                 location = url;
             }
-            ContentResponse response;
-            try {
-                response = withGeneralProperties(httpClient.newRequest(location)).timeout(5, TimeUnit.SECONDS)
-                        .method(HttpMethod.GET).send();
-            } catch (InterruptedException | TimeoutException | ExecutionException e) {
-                throw new CommunicationApiException("Request to OpenSprinkler device failed: " + e.getMessage());
+            ContentResponse response = null;
+            int retriesLeft = Math.max(1, config.retry);
+            boolean connectionSuccess = false;
+            while (!connectionSuccess && retriesLeft > 0) {
+                retriesLeft--;
+                try {
+                    response = withGeneralProperties(httpClient.newRequest(location))
+                            .timeout(config.timeout, TimeUnit.SECONDS).method(HttpMethod.GET).send();
+                    connectionSuccess = true;
+                } catch (InterruptedException | TimeoutException | ExecutionException e) {
+                    logger.debug("Request to OpenSprinkler device failed (retries left: {}): {}", retriesLeft,
+                            e.getMessage());
+                }
             }
-            if (response.getStatus() != HTTP_OK_CODE) {
+            if (!connectionSuccess) {
+                throw new CommunicationApiException("Request to OpenSprinkler device failed");
+            }
+            if (response != null && response.getStatus() != HTTP_OK_CODE) {
                 throw new CommunicationApiException(
                         "Error sending HTTP GET request to " + url + ". Got response code: " + response.getStatus());
+            } else if (response != null) {
+                String content = response.getContentAsString();
+                if ("{\"result\":2}".equals(content)) {
+                    throw new UnauthorizedApiException("Unauthorized, check your password is correct");
+                }
+                return content;
             }
-            String content = response.getContentAsString();
-            if ("{\"result\":2}".equals(content)) {
-                throw new UnauthorizedApiException("Unauthorized, check your password is correct");
-            }
-            return content;
+            return "";
         }
 
         private Request withGeneralProperties(Request request) {
-            request.header(HttpHeader.USER_AGENT, USER_AGENT);
+            request.headers(h -> h.add(HttpHeader.USER_AGENT, USER_AGENT));
             if (!config.basicUsername.isEmpty() && !config.basicPassword.isEmpty()) {
                 String encoded = Base64.getEncoder().encodeToString(
                         (config.basicUsername + ":" + config.basicPassword).getBytes(StandardCharsets.UTF_8));
-                request.header(HttpHeader.AUTHORIZATION, "Basic " + encoded);
+                request.headers(h -> h.add(HttpHeader.AUTHORIZATION, "Basic " + encoded));
             }
             return request;
         }
@@ -421,7 +433,7 @@ class OpenSprinklerHttpApiV100 implements OpenSprinklerApi {
             ContentResponse response;
             try {
                 response = withGeneralProperties(httpClient.newRequest(url)).method(HttpMethod.POST)
-                        .content(new StringContentProvider(urlParameters)).send();
+                        .body(new StringRequestContent(urlParameters)).send();
             } catch (InterruptedException | TimeoutException | ExecutionException e) {
                 throw new CommunicationApiException("Request to OpenSprinkler device failed: " + e.getMessage());
             }
@@ -431,5 +443,24 @@ class OpenSprinklerHttpApiV100 implements OpenSprinklerApi {
             }
             return response.getContentAsString();
         }
+    }
+
+    @Override
+    public int getQueuedZones() {
+        return state.jcReply.nq;
+    }
+
+    @Override
+    public int getCloudConnected() {
+        return state.jcReply.otcs;
+    }
+
+    @Override
+    public int getPausedState() {
+        return state.jcReply.pt;
+    }
+
+    @Override
+    public void setPausePrograms(int seconds) throws UnauthorizedApiException, CommunicationApiException {
     }
 }

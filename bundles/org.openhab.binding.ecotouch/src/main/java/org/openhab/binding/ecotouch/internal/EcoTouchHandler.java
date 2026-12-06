@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -72,7 +72,7 @@ public class EcoTouchHandler extends BaseThingHandler {
                     // this type needs special treatment
                     // the following reads: value = value / 2 - 2
                     value = value.divide(new BigDecimal(2), 1, RoundingMode.UNNECESSARY).subtract(new BigDecimal(2));
-                    QuantityType<?> quantity = new QuantityType<javax.measure.quantity.Temperature>(value, CELSIUS);
+                    QuantityType<?> quantity = new QuantityType<>(value, CELSIUS);
                     updateState(channel, quantity);
                 } else {
                     if (ecoTouchTag.getUnit() != ONE) {
@@ -156,7 +156,7 @@ public class EcoTouchHandler extends BaseThingHandler {
 
         var localConfig = config;
         if (localConfig == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR);
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR);
             return;
         }
 
@@ -172,10 +172,10 @@ public class EcoTouchHandler extends BaseThingHandler {
                 }
                 localConnector.getValue("A1");
             } catch (IOException io) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, io.toString());
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, io.toString());
                 return;
             } catch (Exception e) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, e.toString());
+                updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, e.toString());
                 return;
             }
 
@@ -191,7 +191,7 @@ public class EcoTouchHandler extends BaseThingHandler {
         if (localRefreshJob == null || localRefreshJob.isCancelled()) {
             Runnable runnable = () -> {
                 try {
-                    Set<String> tags = new HashSet<String>();
+                    Set<String> tags = new HashSet<>();
                     for (EcoTouchTags ecoTouchTag : EcoTouchTags.values()) {
                         String channel = ecoTouchTag.getCommand();
                         boolean linked = isLinked(channel);
@@ -210,9 +210,9 @@ public class EcoTouchHandler extends BaseThingHandler {
                         }
                     }
                 } catch (IOException io) {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, io.toString());
+                    updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, io.toString());
                 } catch (Exception e) {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, e.toString());
+                    updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, e.toString());
                 } catch (Error e) {
                     // during thing creation, the following error is thrown:
                     // java.lang.NoSuchMethodError: 'org.openhab.binding.ecotouch.internal.EcoTouchTags[]

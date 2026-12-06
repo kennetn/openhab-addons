@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -27,8 +27,8 @@ import java.util.concurrent.TimeoutException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
 import org.eclipse.jetty.http.HttpHeader;
 import org.openhab.binding.sncf.internal.SncfException;
 import org.openhab.binding.sncf.internal.discovery.SncfDiscoveryService;
@@ -40,7 +40,6 @@ import org.openhab.binding.sncf.internal.dto.SncfAnswer;
 import org.openhab.binding.sncf.internal.dto.StopPoint;
 import org.openhab.binding.sncf.internal.dto.StopPoints;
 import org.openhab.core.cache.ExpiringCacheMap;
-import org.openhab.core.i18n.LocationProvider;
 import org.openhab.core.library.types.PointType;
 import org.openhab.core.thing.Bridge;
 import org.openhab.core.thing.ChannelUID;
@@ -68,16 +67,14 @@ public class SncfBridgeHandler extends BaseBridgeHandler {
     public static final String SERVICE_URL = "https://api.sncf.com/v1/coverage/sncf/";
 
     private final Logger logger = LoggerFactory.getLogger(SncfBridgeHandler.class);
-    private final LocationProvider locationProvider;
     private final ExpiringCacheMap<String, @Nullable String> cache = new ExpiringCacheMap<>(Duration.ofMinutes(1));
     private final HttpClient httpClient;
 
     private final Gson gson;
     private @NonNullByDefault({}) String apiId;
 
-    public SncfBridgeHandler(Bridge bridge, Gson gson, LocationProvider locationProvider, HttpClient httpClient) {
+    public SncfBridgeHandler(Bridge bridge, Gson gson, HttpClient httpClient) {
         super(bridge);
-        this.locationProvider = locationProvider;
         this.httpClient = httpClient;
         this.gson = gson;
     }
@@ -89,7 +86,7 @@ public class SncfBridgeHandler extends BaseBridgeHandler {
         if (apiId != null && !apiId.isBlank()) {
             updateStatus(ThingStatus.ONLINE);
         } else {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "@text/null-or-empty-api-key");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/null-or-empty-api-key");
         }
     }
 
@@ -122,8 +119,9 @@ public class SncfBridgeHandler extends BaseBridgeHandler {
     private @Nullable String getResponse(String url) {
         try {
             logger.debug("SNCF Api request: url = '{}'", url);
+            final String apiIdVal = apiId;
             ContentResponse contentResponse = httpClient.newRequest(url).method(GET).timeout(10, TimeUnit.SECONDS)
-                    .header(HttpHeader.AUTHORIZATION, apiId).send();
+                    .headers(h -> h.add(HttpHeader.AUTHORIZATION, apiIdVal)).send();
             int httpStatus = contentResponse.getStatus();
             String content = contentResponse.getContentAsString();
             logger.debug("SNCF Api response: status = {}, content = '{}'", httpStatus, content);
@@ -132,7 +130,7 @@ public class SncfBridgeHandler extends BaseBridgeHandler {
             }
             logger.debug("SNCF Api server responded with status code {}: {}", httpStatus, content);
         } catch (TimeoutException | ExecutionException e) {
-            logger.debug("Execution occured : {}", e.getMessage(), e);
+            logger.debug("Execution occurred : {}", e.getMessage(), e);
         } catch (InterruptedException e) {
             logger.debug("Execution interrupted : {}", e.getMessage(), e);
             Thread.currentThread().interrupt();
@@ -158,10 +156,6 @@ public class SncfBridgeHandler extends BaseBridgeHandler {
                 expected);
         List<Passage> passages = getResponseFromCache(url, Passages.class).passages;
         return passages != null && !passages.isEmpty() ? Optional.ofNullable(passages.get(0)) : Optional.empty();
-    }
-
-    public LocationProvider getLocationProvider() {
-        return locationProvider;
     }
 
     @Override

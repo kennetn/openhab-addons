@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -23,6 +23,7 @@ import org.openhab.core.library.types.HSBType;
 import org.openhab.core.library.types.OnOffType;
 import org.openhab.core.library.types.PercentType;
 import org.openhab.core.library.types.StringType;
+import org.openhab.core.util.ColorUtil;
 
 /**
  * The {@link LEDStateDTO} class holds the data and the settings for a LED device (i.e. the selected colors, the running
@@ -84,7 +85,7 @@ public class LEDStateDTO {
 
     public static LEDStateDTO valueOf(int state, int program, int programSpeed, int red, int green, int blue, int white,
             int white2) {
-        OnOffType power = (state & 0x01) != 0 ? OnOffType.ON : OnOffType.OFF;
+        OnOffType power = OnOffType.from((state & 0x01) != 0);
 
         float[] hsv = new float[3];
         Color.RGBtoHSB(red, green, blue, hsv);
@@ -171,7 +172,7 @@ public class LEDStateDTO {
     }
 
     public int getRGB() {
-        return hsbType.getRGB();
+        return ColorUtil.hsbTosRgb(hsbType);
     }
 
     public HSBType getHSB() {

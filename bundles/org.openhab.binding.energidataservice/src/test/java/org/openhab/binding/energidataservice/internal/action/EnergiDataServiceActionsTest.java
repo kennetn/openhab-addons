@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -20,9 +20,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
@@ -33,6 +33,7 @@ import java.util.stream.Collectors;
 import javax.measure.quantity.Power;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jdt.annotation.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -67,13 +68,13 @@ import ch.qos.logback.classic.Logger;
 @MockitoSettings(strictness = Strictness.LENIENT)
 public class EnergiDataServiceActionsTest {
 
-    private @NonNullByDefault({}) @Mock EnergiDataServiceHandler handler;
+    private @Mock @NonNullByDefault({}) EnergiDataServiceHandler handler;
     private EnergiDataServiceActions actions = new EnergiDataServiceActions();
 
     private Gson gson = new GsonBuilder().registerTypeAdapter(Instant.class, new InstantDeserializer())
             .registerTypeAdapter(LocalDateTime.class, new LocalDateTimeDeserializer()).create();
 
-    private record SpotPrice(Instant hourStart, BigDecimal spotPrice) {
+    private record SpotPrice(Instant start, BigDecimal spotPrice) {
     }
 
     private <T> T getObjectFromJson(String filename, Class<T> clazz) throws IOException {
@@ -109,10 +110,10 @@ public class EnergiDataServiceActionsTest {
     }
 
     @Test
-    void getPricesNetTariff() throws IOException {
+    void getPricesGridTariff() throws IOException {
         mockCommonDatasets(actions);
 
-        Map<Instant, BigDecimal> actual = actions.getPrices("NetTariff");
+        Map<Instant, BigDecimal> actual = actions.getPrices("GridTariff");
         assertThat(actual.size(), is(60));
         assertThat(actual.get(Instant.parse("2023-02-04T12:00:00Z")), is(equalTo(new BigDecimal("0.432225"))));
         assertThat(actual.get(Instant.parse("2023-02-04T16:00:00Z")), is(equalTo(new BigDecimal("1.05619"))));
@@ -139,30 +140,30 @@ public class EnergiDataServiceActionsTest {
     }
 
     @Test
-    void getPricesTransmissionNetTariff() throws IOException {
+    void getPricesTransmissionGridTariff() throws IOException {
         mockCommonDatasets(actions);
 
-        Map<Instant, BigDecimal> actual = actions.getPrices("TransmissionNetTariff");
+        Map<Instant, BigDecimal> actual = actions.getPrices("TransmissionGridTariff");
         assertThat(actual.size(), is(60));
         assertThat(actual.get(Instant.parse("2023-02-04T12:00:00Z")), is(equalTo(new BigDecimal("0.058"))));
         assertThat(actual.get(Instant.parse("2023-02-04T16:00:00Z")), is(equalTo(new BigDecimal("0.058"))));
     }
 
     @Test
-    void getPricesSpotPriceNetTariff() throws IOException {
+    void getPricesSpotPriceGridTariff() throws IOException {
         mockCommonDatasets(actions);
 
-        Map<Instant, BigDecimal> actual = actions.getPrices("SpotPrice,NetTariff");
+        Map<Instant, BigDecimal> actual = actions.getPrices("SpotPrice,GridTariff");
         assertThat(actual.size(), is(35));
         assertThat(actual.get(Instant.parse("2023-02-04T12:00:00Z")), is(equalTo(new BigDecimal("1.425065027"))));
         assertThat(actual.get(Instant.parse("2023-02-04T16:00:00Z")), is(equalTo(new BigDecimal("2.323870054"))));
     }
 
     @Test
-    void getPricesSpotPriceNetTariffElectricityTax() throws IOException {
+    void getPricesSpotPriceGridTariffElectricityTax() throws IOException {
         mockCommonDatasets(actions);
 
-        Map<Instant, BigDecimal> actual = actions.getPrices("SpotPrice,NetTariff,ElectricityTax");
+        Map<Instant, BigDecimal> actual = actions.getPrices("SpotPrice,GridTariff,ElectricityTax");
         assertThat(actual.size(), is(35));
         assertThat(actual.get(Instant.parse("2023-02-04T12:00:00Z")), is(equalTo(new BigDecimal("1.433065027"))));
         assertThat(actual.get(Instant.parse("2023-02-04T16:00:00Z")), is(equalTo(new BigDecimal("2.331870054"))));
@@ -198,11 +199,11 @@ public class EnergiDataServiceActionsTest {
     }
 
     @Test
-    void getPricesTotalAllElements() throws IOException {
+    void getPricesTotalAllComponents() throws IOException {
         mockCommonDatasets(actions);
 
         Map<Instant, BigDecimal> actual = actions
-                .getPrices("spotprice,nettariff,systemtariff,electricitytax,transmissionnettariff");
+                .getPrices("spotprice,gridtariff,systemtariff,electricitytax,transmissiongridtariff");
         assertThat(actual.size(), is(35));
         assertThat(actual.get(Instant.parse("2023-02-04T12:00:00Z")), is(equalTo(new BigDecimal("1.545065027"))));
         assertThat(actual.get(Instant.parse("2023-02-04T15:00:00Z")), is(equalTo(new BigDecimal("1.708765039"))));
@@ -210,10 +211,10 @@ public class EnergiDataServiceActionsTest {
     }
 
     @Test
-    void getPricesInvalidPriceElement() throws IOException {
+    void getPricesInvalidPriceComponent() throws IOException {
         mockCommonDatasets(actions);
 
-        Map<Instant, BigDecimal> actual = actions.getPrices("spotprice,nettarif");
+        Map<Instant, BigDecimal> actual = actions.getPrices("spotprice,gridtarif");
         assertThat(actual.size(), is(0));
     }
 
@@ -222,7 +223,7 @@ public class EnergiDataServiceActionsTest {
         mockCommonDatasets(actions);
         when(handler.getCurrency()).thenReturn(EnergiDataServiceBindingConstants.CURRENCY_EUR);
 
-        Map<Instant, BigDecimal> actual = actions.getPrices("spotprice,nettariff");
+        Map<Instant, BigDecimal> actual = actions.getPrices("spotprice,gridtariff");
         assertThat(actual.size(), is(0));
     }
 
@@ -239,6 +240,7 @@ public class EnergiDataServiceActionsTest {
     void calculatePriceSimple() throws IOException {
         mockCommonDatasets(actions);
 
+        @Nullable
         BigDecimal actual = actions.calculatePrice(Instant.parse("2023-02-04T15:30:00Z"),
                 Instant.parse("2023-02-04T16:30:00Z"), new QuantityType<>(150, Units.WATT));
         assertThat(actual, is(equalTo(new BigDecimal("0.311447631975000000")))); // 0.3114476319750
@@ -257,6 +259,7 @@ public class EnergiDataServiceActionsTest {
     void calculatePriceFullHours() throws IOException {
         mockCommonDatasets(actions);
 
+        @Nullable
         BigDecimal actual = actions.calculatePrice(Instant.parse("2023-02-04T15:00:00Z"),
                 Instant.parse("2023-02-04T17:00:00Z"), new QuantityType<>(1, Units.KILOVAR));
         assertThat(actual, is(equalTo(new BigDecimal("4.152635093000000000")))); // 4.152635093
@@ -266,18 +269,20 @@ public class EnergiDataServiceActionsTest {
     void calculatePriceOutOfRangeStart() throws IOException {
         mockCommonDatasets(actions);
 
+        @Nullable
         BigDecimal actual = actions.calculatePrice(Instant.parse("2023-02-03T23:59:00Z"),
                 Instant.parse("2023-02-04T12:30:00Z"), new QuantityType<>(1000, Units.WATT));
-        assertThat(actual, is(equalTo(BigDecimal.ZERO)));
+        assertThat(actual, is(nullValue()));
     }
 
     @Test
     void calculatePriceOutOfRangeEnd() throws IOException {
         mockCommonDatasets(actions);
 
+        @Nullable
         BigDecimal actual = actions.calculatePrice(Instant.parse("2023-02-05T22:00:00Z"),
                 Instant.parse("2023-02-05T23:01:00Z"), new QuantityType<>(1000, Units.WATT));
-        assertThat(actual, is(equalTo(BigDecimal.ZERO)));
+        assertThat(actual, is(nullValue()));
     }
 
     /**
@@ -299,9 +304,9 @@ public class EnergiDataServiceActionsTest {
                 QuantityType.valueOf(0, Units.WATT));
         Map<String, Object> actual = actions.calculateCheapestPeriod(Instant.parse("2023-02-05T16:00:00Z"),
                 Instant.parse("2023-02-06T06:00:00Z"), durations, consumptions);
-        assertThat(actual.get("LowestPrice"), is(equalTo(new BigDecimal("1.024218147103792520"))));
+        assertThat(actual.get("LowestPrice"), is(equalTo(new BigDecimal("1.025294945411153446372484"))));
         assertThat(actual.get("CheapestStart"), is(equalTo(Instant.parse("2023-02-05T19:23:00Z"))));
-        assertThat(actual.get("HighestPrice"), is(equalTo(new BigDecimal("1.530671034828983196"))));
+        assertThat(actual.get("HighestPrice"), is(equalTo(new BigDecimal("1.532265826213251122904843"))));
         assertThat(actual.get("MostExpensiveStart"), is(equalTo(Instant.parse("2023-02-05T16:00:00Z"))));
     }
 
@@ -388,6 +393,18 @@ public class EnergiDataServiceActionsTest {
         assertThat(actual.get("MostExpensiveStart"), is(equalTo(Instant.parse("2023-02-04T17:00:00Z"))));
     }
 
+    @Test
+    void calculateCheapestPeriodForLinearPowerUsageQuarterHourly() throws IOException {
+        mockCommonDatasets(actions, "DayAheadPrices20251104.json");
+
+        Map<String, Object> actual = actions.calculateCheapestPeriod(Instant.parse("2025-11-04T12:00:00Z"),
+                Instant.parse("2025-11-05T23:00:00Z"), Duration.ofMinutes(16), QuantityType.valueOf(1000, Units.WATT));
+        assertThat(actual.get("LowestPrice"), is(equalTo(new BigDecimal("0.312552960288615000"))));
+        assertThat(actual.get("CheapestStart"), is(equalTo(Instant.parse("2025-11-04T23:00:00Z"))));
+        assertThat(actual.get("HighestPrice"), is(equalTo(new BigDecimal("0.699644304600659000"))));
+        assertThat(actual.get("MostExpensiveStart"), is(equalTo(Instant.parse("2025-11-05T16:15:00Z"))));
+    }
+
     private void mockCommonDatasets(EnergiDataServiceActions actions) throws IOException {
         mockCommonDatasets(actions, "SpotPrices20230204.json");
     }
@@ -400,12 +417,11 @@ public class EnergiDataServiceActionsTest {
             boolean isReducedElectricityTax) throws IOException {
         SpotPrice[] spotPriceRecords = getObjectFromJson(spotPricesFilename, SpotPrice[].class);
         Map<Instant, BigDecimal> spotPrices = Arrays.stream(spotPriceRecords)
-                .collect(Collectors.toMap(SpotPrice::hourStart, SpotPrice::spotPrice));
+                .collect(Collectors.toMap(SpotPrice::start, SpotPrice::spotPrice));
 
-        PriceListParser priceListParser = new PriceListParser(
-                Clock.fixed(spotPriceRecords[0].hourStart, EnergiDataServiceBindingConstants.DATAHUB_TIMEZONE));
-        DatahubPricelistRecords datahubRecords = getObjectFromJson("NetTariffs.json", DatahubPricelistRecords.class);
-        Map<Instant, BigDecimal> netTariffs = priceListParser
+        PriceListParser priceListParser = new PriceListParser(InstantSource.fixed(spotPriceRecords[0].start));
+        DatahubPricelistRecords datahubRecords = getObjectFromJson("GridTariffs.json", DatahubPricelistRecords.class);
+        Map<Instant, BigDecimal> gridTariffs = priceListParser
                 .toHourly(Arrays.stream(datahubRecords.records()).toList());
         datahubRecords = getObjectFromJson("SystemTariffs.json", DatahubPricelistRecords.class);
         Map<Instant, BigDecimal> systemTariffs = priceListParser
@@ -416,16 +432,16 @@ public class EnergiDataServiceActionsTest {
         datahubRecords = getObjectFromJson("ReducedElectricityTaxes.json", DatahubPricelistRecords.class);
         Map<Instant, BigDecimal> reducedElectricityTaxes = priceListParser
                 .toHourly(Arrays.stream(datahubRecords.records()).toList());
-        datahubRecords = getObjectFromJson("TransmissionNetTariffs.json", DatahubPricelistRecords.class);
-        Map<Instant, BigDecimal> transmissionNetTariffs = priceListParser
+        datahubRecords = getObjectFromJson("TransmissionGridTariffs.json", DatahubPricelistRecords.class);
+        Map<Instant, BigDecimal> transmissionGridTariffs = priceListParser
                 .toHourly(Arrays.stream(datahubRecords.records()).toList());
 
         when(handler.getSpotPrices()).thenReturn(spotPrices);
-        when(handler.getTariffs(DatahubTariff.NET_TARIFF)).thenReturn(netTariffs);
+        when(handler.getTariffs(DatahubTariff.GRID_TARIFF)).thenReturn(gridTariffs);
         when(handler.getTariffs(DatahubTariff.SYSTEM_TARIFF)).thenReturn(systemTariffs);
+        when(handler.getTariffs(DatahubTariff.TRANSMISSION_GRID_TARIFF)).thenReturn(transmissionGridTariffs);
         when(handler.getTariffs(DatahubTariff.ELECTRICITY_TAX)).thenReturn(electricityTaxes);
         when(handler.getTariffs(DatahubTariff.REDUCED_ELECTRICITY_TAX)).thenReturn(reducedElectricityTaxes);
-        when(handler.getTariffs(DatahubTariff.TRANSMISSION_NET_TARIFF)).thenReturn(transmissionNetTariffs);
         when(handler.getCurrency()).thenReturn(EnergiDataServiceBindingConstants.CURRENCY_DKK);
         when(handler.isReducedElectricityTax()).thenReturn(isReducedElectricityTax);
         actions.setThingHandler(handler);

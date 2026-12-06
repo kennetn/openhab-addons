@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -17,10 +17,9 @@ import static org.openhab.binding.verisure.internal.VerisureBindingConstants.*;
 import java.util.List;
 import java.util.Set;
 
-import javax.measure.quantity.Temperature;
-import javax.measure.quantity.Time;
-
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.openhab.binding.verisure.internal.VerisureSession;
+import org.openhab.binding.verisure.internal.dto.VerisureClimatesDTO.Threshold;
 import org.openhab.binding.verisure.internal.dto.VerisureMiceDetectionDTO;
 import org.openhab.binding.verisure.internal.dto.VerisureMiceDetectionDTO.Detection;
 import org.openhab.binding.verisure.internal.dto.VerisureMiceDetectionDTO.Mouse;
@@ -30,9 +29,12 @@ import org.openhab.core.library.types.StringType;
 import org.openhab.core.library.unit.SIUnits;
 import org.openhab.core.library.unit.Units;
 import org.openhab.core.thing.Channel;
+import org.openhab.core.thing.ChannelUID;
 import org.openhab.core.thing.Thing;
 import org.openhab.core.thing.ThingStatus;
 import org.openhab.core.thing.ThingTypeUID;
+import org.openhab.core.types.Command;
+import org.openhab.core.types.RefreshType;
 import org.openhab.core.types.State;
 import org.openhab.core.types.UnDefType;
 
@@ -54,6 +56,40 @@ public class VerisureMiceDetectionThingHandler extends VerisureThingHandler<Veri
     @Override
     public Class<VerisureMiceDetectionDTO> getVerisureThingClass() {
         return VerisureMiceDetectionDTO.class;
+    }
+
+    @Override
+    public void handleCommand(ChannelUID channelUID, Command command) {
+        if (command instanceof RefreshType) {
+            super.handleCommand(channelUID, command);
+            return;
+        }
+        switch (channelUID.getId()) {
+            case CHANNEL_TEMPERATURE_ALERT_MIN:
+            case CHANNEL_TEMPERATURE_ALERT_MIN_ENABLED:
+                handleThreshold(true, command);
+                break;
+            case CHANNEL_TEMPERATURE_ALERT_MAX:
+            case CHANNEL_TEMPERATURE_ALERT_MAX_ENABLED:
+                handleThreshold(false, command);
+                break;
+            default:
+                super.handleCommand(channelUID, command);
+        }
+    }
+
+    private void handleThreshold(boolean isMin, Command command) {
+        VerisureSession session = getSession();
+        VerisureMiceDetectionDTO miceDetectionJSON = session != null
+                ? session.getVerisureThing(config.getDeviceId(), getVerisureThingClass())
+                : null;
+        List<Mouse> miceList = miceDetectionJSON != null ? miceDetectionJSON.getData().getInstallation().getMice()
+                : null;
+        if (miceDetectionJSON == null || miceList == null || miceList.isEmpty()) {
+            return;
+        }
+        changeAlertLimit(miceDetectionJSON.getThresholds(), miceList.get(0).getDevice().getDeviceLabel(),
+                miceDetectionJSON.getSiteId(), Threshold.SENSOR_TYPE_TEMPERATURE, isMin, command);
     }
 
     @Override
@@ -98,15 +134,15 @@ public class VerisureMiceDetectionThingHandler extends VerisureThingHandler<Veri
                 }
             case CHANNEL_DURATION_LATEST_DETECTION:
                 if (mouse.getDetections().isEmpty()) {
-                    return new QuantityType<Time>(0, Units.SECOND);
+                    return new QuantityType<>(0, Units.SECOND);
                 } else {
-                    return new QuantityType<Time>(mouse.getDetections().get(0).getDuration(), Units.SECOND);
+                    return new QuantityType<>(mouse.getDetections().get(0).getDuration(), Units.SECOND);
                 }
             case CHANNEL_DURATION_LAST_24_HOURS:
                 if (mouse.getDetections().isEmpty()) {
-                    return new QuantityType<Time>(0, Units.SECOND);
+                    return new QuantityType<>(0, Units.SECOND);
                 } else {
-                    return new QuantityType<Time>(mouse.getDetections().stream().mapToInt(Detection::getDuration).sum(),
+                    return new QuantityType<>(mouse.getDetections().stream().mapToInt(Detection::getDuration).sum(),
                             Units.SECOND);
                 }
             case CHANNEL_LOCATION:
@@ -115,8 +151,17 @@ public class VerisureMiceDetectionThingHandler extends VerisureThingHandler<Veri
             case CHANNEL_TEMPERATURE:
                 double temperature = miceDetectionJSON.getTemperatureValue();
                 return temperature != VerisureMiceDetectionDTO.UNDEFINED
-                        ? new QuantityType<Temperature>(temperature, SIUnits.CELSIUS)
+                        ? new QuantityType<>(temperature, SIUnits.CELSIUS)
                         : UnDefType.UNDEF;
+            case CHANNEL_TEMPERATURE_ALERT_MIN:
+                return getAlertLimit(miceDetectionJSON.getThresholds(), Threshold.SENSOR_TYPE_TEMPERATURE, true);
+            case CHANNEL_TEMPERATURE_ALERT_MAX:
+                return getAlertLimit(miceDetectionJSON.getThresholds(), Threshold.SENSOR_TYPE_TEMPERATURE, false);
+            case CHANNEL_TEMPERATURE_ALERT_MIN_ENABLED:
+                return getAlertLimitEnabled(miceDetectionJSON.getThresholds(), Threshold.SENSOR_TYPE_TEMPERATURE, true);
+            case CHANNEL_TEMPERATURE_ALERT_MAX_ENABLED:
+                return getAlertLimitEnabled(miceDetectionJSON.getThresholds(), Threshold.SENSOR_TYPE_TEMPERATURE,
+                        false);
         }
         return UnDefType.UNDEF;
     }

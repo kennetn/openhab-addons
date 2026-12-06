@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -71,6 +71,11 @@ public class LuxtronikHeatpumpHandler extends BaseThingHandler {
     }
 
     @Override
+    public <T> T getConfigAs(Class<T> configurationClass) {
+        return super.getConfigAs(configurationClass);
+    }
+
+    @Override
     public void updateState(String channelID, State state) {
         super.updateState(channelID, state);
     }
@@ -81,7 +86,7 @@ public class LuxtronikHeatpumpHandler extends BaseThingHandler {
     }
 
     public void setStatusConnectionError() {
-        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
+        updateStatus(ThingStatusDetail.COMMUNICATION_ERROR,
                 "couldn't establish network connection [host '" + config.ipAddress + "']");
     }
 
@@ -159,6 +164,7 @@ public class LuxtronikHeatpumpHandler extends BaseThingHandler {
                 break;
             case CHANNEL_EINST_WK_AKT:
             case CHANNEL_EINST_BWS_AKT:
+            case CHANNEL_EINST_HZFTRL_AKT:
             case CHANNEL_EINST_KUCFTL_AKT:
             case CHANNEL_SOLLWERT_KUCFTL_AKT:
             case CHANNEL_SOLL_BWS_AKT:
@@ -204,8 +210,7 @@ public class LuxtronikHeatpumpHandler extends BaseThingHandler {
         config = getConfigAs(LuxtronikHeatpumpConfiguration.class);
 
         if (!config.isValid()) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "At least one mandatory configuration field is empty");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "At least one mandatory configuration field is empty");
             return;
         }
 

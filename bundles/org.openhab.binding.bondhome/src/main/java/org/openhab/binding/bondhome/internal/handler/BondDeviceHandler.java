@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -98,7 +98,7 @@ public class BondDeviceHandler extends BaseThingHandler {
                 channelUID);
         final BondHttpApi api = this.api;
         if (api == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, "@text/offline.comm-error.no-api");
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "@text/offline.comm-error.no-api");
             // Re-attempt initialization
             scheduler.schedule(() -> {
                 logger.trace("Re-attempting initialization");
@@ -114,7 +114,7 @@ public class BondDeviceHandler extends BaseThingHandler {
                 updateChannelsFromState(deviceState);
             } catch (BondException e) {
                 if (!e.wasBridgeSetOffline()) {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+                    updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
                 }
             }
             return;
@@ -460,8 +460,7 @@ public class BondDeviceHandler extends BaseThingHandler {
         String deviceId = config.deviceId;
 
         if (deviceId == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "@text/offline.conf-error.no-device-id");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/offline.conf-error.no-device-id");
             return;
         }
 
@@ -470,7 +469,7 @@ public class BondDeviceHandler extends BaseThingHandler {
         }
         BondHttpApi api = this.api;
         if (api == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, "@text/offline.comm-error.no-api");
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "@text/offline.comm-error.no-api");
             return;
         }
 
@@ -481,7 +480,7 @@ public class BondDeviceHandler extends BaseThingHandler {
             deviceProperties = api.getDeviceProperties(deviceId);
         } catch (BondException e) {
             if (!e.wasBridgeSetOffline()) {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
             }
             return;
         }
@@ -492,8 +491,7 @@ public class BondDeviceHandler extends BaseThingHandler {
         String devHash;
         if (devInfo == null || devProperties == null || (devType = devInfo.type) == null
                 || (devHash = devInfo.hash) == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "@text/offline.conf-error.no-device-properties");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/offline.conf-error.no-device-properties");
             return;
         }
 
@@ -526,7 +524,7 @@ public class BondDeviceHandler extends BaseThingHandler {
 
     private void updateDevicePropertiesFromBond(BondDevice devInfo, BondDeviceProperties devProperties) {
         // Update all the thing properties based on the result
-        Map<String, String> thingProperties = new HashMap<String, String>();
+        Map<String, String> thingProperties = new HashMap<>();
         updateProperty(thingProperties, CONFIG_DEVICE_ID, config.deviceId);
         logger.trace("Updating device name to {}", devInfo.name);
         updateProperty(thingProperties, PROPERTIES_DEVICE_NAME, devInfo.name);
@@ -632,12 +630,12 @@ public class BondDeviceHandler extends BaseThingHandler {
 
         updateStatus(ThingStatus.ONLINE);
 
-        updateState(CHANNEL_POWER, updateState.power == 0 ? OnOffType.OFF : OnOffType.ON);
+        updateState(CHANNEL_POWER, OnOffType.from(updateState.power != 0));
         boolean fanOn;
         final BondDevice devInfo = this.deviceInfo;
         if (devInfo != null && devInfo.actions.contains(BondDeviceAction.TURN_FP_FAN_OFF)) {
             fanOn = updateState.fpfanPower != 0;
-            updateState(CHANNEL_FAN_POWER, fanOn ? OnOffType.OFF : OnOffType.ON);
+            updateState(CHANNEL_FAN_POWER, OnOffType.from(!fanOn));
             updateState(CHANNEL_FAN_SPEED, new PercentType(updateState.fpfanSpeed));
         } else {
             fanOn = updateState.power != 0;
@@ -653,25 +651,23 @@ public class BondDeviceHandler extends BaseThingHandler {
             updateState(CHANNEL_FAN_SPEED, formPercentType(fanOn, value));
             updateState(CHANNEL_RAW_FAN_SPEED, fanOn ? new DecimalType(updateState.speed) : DecimalType.ZERO);
         }
-        updateState(CHANNEL_FAN_BREEZE_STATE, updateState.breeze[0] == 0 ? OnOffType.OFF : OnOffType.ON);
+        updateState(CHANNEL_FAN_BREEZE_STATE, OnOffType.from(updateState.breeze[0] != 0));
         updateState(CHANNEL_FAN_BREEZE_MEAN, new PercentType(updateState.breeze[1]));
         updateState(CHANNEL_FAN_BREEZE_VAR, new PercentType(updateState.breeze[2]));
         updateState(CHANNEL_FAN_DIRECTION,
                 updateState.direction == 1 ? new StringType("summer") : new StringType("winter"));
         updateState(CHANNEL_FAN_TIMER, new DecimalType(updateState.timer));
 
-        updateState(CHANNEL_LIGHT_POWER, updateState.light == 0 ? OnOffType.OFF : OnOffType.ON);
+        updateState(CHANNEL_LIGHT_POWER, OnOffType.from(updateState.light != 0));
         updateState(CHANNEL_LIGHT_BRIGHTNESS, formPercentType(updateState.light != 0, updateState.brightness));
 
-        updateState(CHANNEL_UP_LIGHT_ENABLE, updateState.upLight == 0 ? OnOffType.OFF : OnOffType.ON);
-        updateState(CHANNEL_UP_LIGHT_POWER,
-                (updateState.upLight == 1 && updateState.light == 1) ? OnOffType.ON : OnOffType.OFF);
+        updateState(CHANNEL_UP_LIGHT_ENABLE, OnOffType.from(updateState.upLight != 0));
+        updateState(CHANNEL_UP_LIGHT_POWER, OnOffType.from(updateState.upLight == 1 && updateState.light == 1));
         updateState(CHANNEL_UP_LIGHT_BRIGHTNESS,
                 formPercentType((updateState.upLight == 1 && updateState.light == 1), updateState.upLightBrightness));
 
-        updateState(CHANNEL_DOWN_LIGHT_ENABLE, updateState.downLight == 0 ? OnOffType.OFF : OnOffType.ON);
-        updateState(CHANNEL_DOWN_LIGHT_POWER,
-                (updateState.downLight == 1 && updateState.light == 1) ? OnOffType.ON : OnOffType.OFF);
+        updateState(CHANNEL_DOWN_LIGHT_ENABLE, OnOffType.from(updateState.downLight != 0));
+        updateState(CHANNEL_DOWN_LIGHT_POWER, OnOffType.from(updateState.downLight == 1 && updateState.light == 1));
         updateState(CHANNEL_DOWN_LIGHT_BRIGHTNESS, formPercentType(
                 (updateState.downLight == 1 && updateState.light == 1), updateState.downLightBrightness));
 
@@ -709,8 +705,7 @@ public class BondDeviceHandler extends BaseThingHandler {
     private boolean getBridgeAndAPI() {
         Bridge myBridge = this.getBridge();
         if (myBridge == null) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "@text/offline.conf-error.no-bridge");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/offline.conf-error.no-bridge");
 
             return false;
         } else {
@@ -719,8 +714,7 @@ public class BondDeviceHandler extends BaseThingHandler {
                 this.api = myBridgeHandler.getBridgeAPI();
                 return true;
             } else {
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                        "@text/offline.conf-error.no-bridge");
+                updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "@text/offline.conf-error.no-bridge");
                 return false;
             }
         }
@@ -733,8 +727,7 @@ public class BondDeviceHandler extends BaseThingHandler {
             Runnable pollingCommand = () -> {
                 BondHttpApi api = this.api;
                 if (api == null) {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR,
-                            "@text/offline.comm-error.no-api");
+                    updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, "@text/offline.comm-error.no-api");
                     return;
                 }
 
@@ -745,7 +738,7 @@ public class BondDeviceHandler extends BaseThingHandler {
                     updateChannelsFromState(deviceState);
                 } catch (BondException e) {
                     if (!e.wasBridgeSetOffline()) {
-                        updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+                        updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
                     }
                 }
             };
@@ -760,12 +753,12 @@ public class BondDeviceHandler extends BaseThingHandler {
             if (!fullyInitialized) {
                 scheduler.execute(this::initializeThing);
             } else {
-                updateStatus(ThingStatus.ONLINE, ThingStatusDetail.NONE);
+                updateStatus(ThingStatus.ONLINE);
                 // restart the polling job when the bridge goes back online
                 startPollingJob();
             }
         } else if (bridgeStatusInfo.getStatus() == ThingStatus.OFFLINE) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.BRIDGE_OFFLINE);
+            updateStatus(ThingStatusDetail.BRIDGE_OFFLINE);
             // stop the polling job when the bridge goes offline
             ScheduledFuture<?> pollingJob = this.pollingJob;
             if (pollingJob != null) {

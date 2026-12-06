@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -24,15 +24,16 @@ import java.util.concurrent.TimeoutException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.AsyncRequestContent;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.api.Response;
-import org.eclipse.jetty.client.api.Result;
-import org.eclipse.jetty.client.util.DeferredContentProvider;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.Response;
+import org.eclipse.jetty.client.Result;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpStatus;
+import org.eclipse.jetty.util.Callback;
 import org.openhab.core.io.net.http.HttpRequestBuilder;
 import org.openhab.core.library.types.RawType;
 import org.slf4j.Logger;
@@ -54,6 +55,7 @@ public final class DoorbirdAPI {
     private static final Gson GSON = new Gson();
 
     private final Logger logger = LoggerFactory.getLogger(DoorbirdAPI.class);
+    private static final int CHUNK_SIZE = 256;
 
     private @Nullable Authorization authorization;
     private @Nullable HttpClient httpClient;
@@ -73,7 +75,7 @@ public final class DoorbirdAPI {
         return (GSON);
     }
 
-    public static <T> T fromJson(String json, Class<T> dataClass) {
+    public static <T> @Nullable T fromJson(String json, Class<T> dataClass) {
         return GSON.fromJson(json, dataClass);
     }
 
@@ -92,13 +94,28 @@ public final class DoorbirdAPI {
             logger.debug("Doorbird returned json response: {}", infoResponse);
             doorbirdInfo = new DoorbirdInfo(infoResponse);
         } catch (IOException e) {
-            logger.info("Unable to communicate with Doorbird: {}", e.getMessage());
+            logger.warn("Unable to communicate with Doorbird: {}", e.getMessage());
         } catch (JsonSyntaxException e) {
-            logger.info("Unable to parse Doorbird response: {}", e.getMessage());
+            logger.warn("Unable to parse Doorbird response: {}", e.getMessage());
         } catch (DoorbirdUnauthorizedException e) {
             logAuthorizationError("getDoorbirdName");
         }
         return doorbirdInfo;
+    }
+
+    public @Nullable DoorbirdSession getSession() {
+        DoorbirdSession doorbirdSession = null;
+        try {
+            String sessionResponse = executeGetRequest("/bha-api/getsession.cgi");
+            doorbirdSession = new DoorbirdSession(sessionResponse);
+        } catch (IOException e) {
+            logger.warn("Unable to communicate with Doorbird: {}", e.getMessage());
+        } catch (JsonSyntaxException e) {
+            logger.warn("Unable to parse Doorbird response: {}", e.getMessage());
+        } catch (DoorbirdUnauthorizedException e) {
+            logAuthorizationError("getDoorbirdName");
+        }
+        return doorbirdSession;
     }
 
     public @Nullable SipStatus getSipStatus() {
@@ -108,9 +125,9 @@ public final class DoorbirdAPI {
             logger.debug("Doorbird returned json response: {}", statusResponse);
             sipStatus = new SipStatus(statusResponse);
         } catch (IOException e) {
-            logger.info("Unable to communicate with Doorbird: {}", e.getMessage());
+            logger.warn("Unable to communicate with Doorbird: {}", e.getMessage());
         } catch (JsonSyntaxException e) {
-            logger.info("Unable to parse Doorbird response: {}", e.getMessage());
+            logger.warn("Unable to parse Doorbird response: {}", e.getMessage());
         } catch (DoorbirdUnauthorizedException e) {
             logAuthorizationError("getSipStatus");
         }
@@ -122,7 +139,7 @@ public final class DoorbirdAPI {
             String response = executeGetRequest("/bha-api/light-on.cgi");
             logger.debug("Response={}", response);
         } catch (IOException e) {
-            logger.debug("IOException turning on light: {}", e.getMessage());
+            logger.warn("IOException turning on light: {}", e.getMessage());
         } catch (DoorbirdUnauthorizedException e) {
             logAuthorizationError("lightOn");
         }
@@ -133,7 +150,7 @@ public final class DoorbirdAPI {
             String response = executeGetRequest("/bha-api/restart.cgi");
             logger.debug("Response={}", response);
         } catch (IOException e) {
-            logger.debug("IOException restarting device: {}", e.getMessage());
+            logger.warn("IOException restarting device: {}", e.getMessage());
         } catch (DoorbirdUnauthorizedException e) {
             logAuthorizationError("restart");
         }
@@ -144,7 +161,7 @@ public final class DoorbirdAPI {
             String response = executeGetRequest("/bha-api/sip.cgi?action=hangup");
             logger.debug("Response={}", response);
         } catch (IOException e) {
-            logger.debug("IOException hanging up SIP call: {}", e.getMessage());
+            logger.warn("IOException hanging up SIP call: {}", e.getMessage());
         } catch (DoorbirdUnauthorizedException e) {
             logAuthorizationError("sipHangup");
         }
@@ -175,23 +192,24 @@ public final class DoorbirdAPI {
         }
         String url = buildUrl(auth, "/bha-api/audio-transmit.cgi");
         logger.debug("Executing doorbird API post audio: {}", url);
-        DeferredContentProvider content = new DeferredContentProvider();
+        AsyncRequestContent content = new AsyncRequestContent();
         try {
             // @formatter:off
             client.POST(url)
-                    .header("Authorization", "Basic " + auth.getAuthorization())
-                    .header("Content-Type", "audio/basic")
-                    .header("Content-Length", "9999999")
-                    .header("Connection", "Keep-Alive")
-                    .header("Cache-Control", "no-cache")
-                    .content(content)
+                    .headers(h -> {
+                        h.add("Authorization", "Basic " + auth.getAuthorization());
+                        h.add("Content-Type", "audio/basic");
+                        h.add("Content-Length", "9999999");
+                        h.add("Connection", "Keep-Alive");
+                        h.add("Cache-Control", "no-cache");
+                    })
+                    .body(content)
                     .send(complete);
             // @formatter:on
 
             // It is crucial to send data in small chunks to not overload the doorbird
             // It means that we have to wait the appropriate amount of time between chunk to send
             // real time data, as if it were live spoken.
-            int CHUNK_SIZE = 256;
             int nbByteRead = -1;
             long nextChunkSendTimeStamp = 0;
             do {
@@ -204,7 +222,7 @@ public final class DoorbirdAPI {
                     long timeToWait = Math.max(0, nextChunkSendTimeStamp - System.currentTimeMillis());
                     Thread.sleep(timeToWait);
                     logger.debug("Sending chunk...");
-                    content.offer(ByteBuffer.wrap(data));
+                    content.write(ByteBuffer.wrap(data), Callback.NOOP);
                 }
                 nextChunkSendTimeStamp = System.currentTimeMillis() + 30;
             } while (nbByteRead != -1);
@@ -251,7 +269,7 @@ public final class DoorbirdAPI {
             logger.debug("Downloading image from doorbird: {}", url);
             Request request = client.newRequest(url);
             request.method(HttpMethod.GET);
-            request.header("Authorization", "Basic " + auth.getAuthorization());
+            request.headers(h -> h.add("Authorization", "Basic " + auth.getAuthorization()));
             request.timeout(API_REQUEST_TIMEOUT_SECONDS, TimeUnit.SECONDS);
 
             ContentResponse contentResponse = request.send();
@@ -320,6 +338,6 @@ public final class DoorbirdAPI {
     }
 
     private void logAuthorizationError(String operation) {
-        logger.info("Authorization info is not set or is incorrect on call to '{}' API", operation);
+        logger.warn("Authorization info is not set or is incorrect on call to '{}' API", operation);
     }
 }

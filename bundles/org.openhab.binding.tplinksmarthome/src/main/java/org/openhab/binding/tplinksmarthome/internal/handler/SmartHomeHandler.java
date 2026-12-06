@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -12,11 +12,7 @@
  */
 package org.openhab.binding.tplinksmarthome.internal.handler;
 
-import static org.openhab.binding.tplinksmarthome.internal.TPLinkSmartHomeBindingConstants.CHANNEL_RSSI;
-import static org.openhab.binding.tplinksmarthome.internal.TPLinkSmartHomeBindingConstants.CONFIG_DEVICE_ID;
-import static org.openhab.binding.tplinksmarthome.internal.TPLinkSmartHomeBindingConstants.CONFIG_IP;
-import static org.openhab.binding.tplinksmarthome.internal.TPLinkSmartHomeBindingConstants.FORCED_REFRESH_BOUNDERY_SECONDS;
-import static org.openhab.binding.tplinksmarthome.internal.TPLinkSmartHomeBindingConstants.FORCED_REFRESH_BOUNDERY_SWITCHED_SECONDS;
+import static org.openhab.binding.tplinksmarthome.internal.TPLinkSmartHomeBindingConstants.*;
 
 import java.io.IOException;
 import java.time.Duration;
@@ -33,6 +29,8 @@ import org.openhab.binding.tplinksmarthome.internal.TPLinkIpAddressService;
 import org.openhab.binding.tplinksmarthome.internal.TPLinkSmartHomeConfiguration;
 import org.openhab.binding.tplinksmarthome.internal.TPLinkSmartHomeThingType;
 import org.openhab.binding.tplinksmarthome.internal.TPLinkSmartHomeThingType.DeviceType;
+import org.openhab.binding.tplinksmarthome.internal.TPLinkStateDescriptionProvider;
+import org.openhab.binding.tplinksmarthome.internal.device.BulbDevice;
 import org.openhab.binding.tplinksmarthome.internal.device.DeviceState;
 import org.openhab.binding.tplinksmarthome.internal.device.SmartHomeDevice;
 import org.openhab.core.cache.ExpiringCache;
@@ -69,6 +67,7 @@ public class SmartHomeHandler extends BaseThingHandler {
     private final SmartHomeDevice smartHomeDevice;
     private final TPLinkIpAddressService ipAddressService;
     private final int forceRefreshThreshold;
+    private final TPLinkStateDescriptionProvider stateDescriptionProvider;
 
     private @NonNullByDefault({}) TPLinkSmartHomeConfiguration configuration;
     private @NonNullByDefault({}) Connection connection;
@@ -86,15 +85,18 @@ public class SmartHomeHandler extends BaseThingHandler {
      * @param smartHomeDevice Specific Smart Home device handler
      * @param type The device type
      * @param ipAddressService Cache keeping track of ip addresses of tp link devices
+     * @param stateDescriptionProvider
      */
     public SmartHomeHandler(final Thing thing, final SmartHomeDevice smartHomeDevice,
-            final TPLinkSmartHomeThingType type, final TPLinkIpAddressService ipAddressService) {
+            final TPLinkSmartHomeThingType type, final TPLinkIpAddressService ipAddressService,
+            final TPLinkStateDescriptionProvider stateDescriptionProvider) {
         super(thing);
         this.smartHomeDevice = smartHomeDevice;
         this.ipAddressService = ipAddressService;
         this.forceRefreshThreshold = type.getDeviceType() == DeviceType.SWITCH
                 || type.getDeviceType() == DeviceType.DIMMER ? FORCED_REFRESH_BOUNDERY_SWITCHED_SECONDS
                         : FORCED_REFRESH_BOUNDERY_SECONDS;
+        this.stateDescriptionProvider = stateDescriptionProvider;
     }
 
     @Override
@@ -118,7 +120,7 @@ public class SmartHomeHandler extends BaseThingHandler {
                 logger.debug("Command {} is not supported for channel: {}", command, channelUid.getId());
             }
         } catch (final IOException e) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+            updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
         }
     }
 
@@ -134,8 +136,7 @@ public class SmartHomeHandler extends BaseThingHandler {
     public void initialize() {
         configuration = getConfigAs(TPLinkSmartHomeConfiguration.class);
         if (StringUtil.isBlank(configuration.ipAddress) && StringUtil.isBlank(configuration.deviceId)) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "No ip address or the device id configured.");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "No ip address or the device id configured.");
             return;
         }
         logger.debug("Initializing TP-Link Smart device on ip '{}' or deviceId '{}' ", configuration.ipAddress,
@@ -148,6 +149,10 @@ public class SmartHomeHandler extends BaseThingHandler {
                 ? new ExpiringCache<>(ONE_SECOND, this::forceCacheUpdate)
                 : cache;
         updateStatus(ThingStatus.UNKNOWN);
+        if (smartHomeDevice instanceof BulbDevice bulb) {
+            stateDescriptionProvider.setMinMaxKelvin(new ChannelUID(thing.getUID(), CHANNEL_COLOR_TEMPERATURE_ABS),
+                    bulb.getColorTempMin(), bulb.getColorTempMax());
+        }
         // While config.xml defines refresh as min 1, this check is used to run a test that doesn't start refresh.
         if (configuration.refresh > 0) {
             startAutomaticRefresh(configuration);
@@ -194,13 +199,13 @@ public class SmartHomeHandler extends BaseThingHandler {
                     logger.trace("Communication error, retry {}", retry, e);
                     retry++;
                 } else {
-                    updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
+                    updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
                     return null;
                 }
             } catch (final RuntimeException e) {
                 logger.debug("Obtaining new device data unexpectedly crashed. If this keeps happening please report: ",
                         e);
-                updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.DISABLED, e.getMessage());
+                updateStatus(ThingStatusDetail.COMMUNICATION_ERROR, e.getMessage());
                 return null;
             }
         }

@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -18,6 +18,7 @@ import static org.openhab.core.library.unit.SIUnits.CELSIUS;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.net.MalformedURLException;
+import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URL;
 import java.time.Instant;
@@ -30,7 +31,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -39,16 +39,17 @@ import java.util.concurrent.TimeoutException;
 
 import javax.measure.Quantity;
 import javax.measure.Unit;
-import javax.measure.quantity.Dimensionless;
 import javax.measure.quantity.Temperature;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
+import org.eclipse.jetty.client.ContentResponse;
+import org.eclipse.jetty.client.DigestAuthentication;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
-import org.eclipse.jetty.client.util.DigestAuthentication;
+import org.eclipse.jetty.client.Request;
+import org.eclipse.jetty.client.transport.HttpClientTransportDynamic;
 import org.eclipse.jetty.http.HttpMethod;
+import org.eclipse.jetty.io.ClientConnector;
 import org.eclipse.jetty.util.ssl.SslContextFactory;
 import org.openhab.binding.venstarthermostat.internal.VenstarThermostatConfiguration;
 import org.openhab.binding.venstarthermostat.internal.dto.VenstarAwayMode;
@@ -94,7 +95,7 @@ import org.slf4j.LoggerFactory;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import com.google.gson.JsonSyntaxException;
+import com.google.gson.JsonParseException;
 
 /**
  * The {@link VenstarThermostatHandler} is responsible for handling commands, which are
@@ -114,7 +115,7 @@ public class VenstarThermostatHandler extends ConfigStatusThingHandler {
     private VenstarRuntimeData runtimeData = new VenstarRuntimeData();
     private Map<String, State> stateMap = Collections.synchronizedMap(new HashMap<>());
     private @Nullable Future<?> updatesTask;
-    private @Nullable URL baseURL;
+    private @Nullable URI baseURL;
     private int refresh;
     private final HttpClient httpClient;
     private final Gson gson;
@@ -124,7 +125,10 @@ public class VenstarThermostatHandler extends ConfigStatusThingHandler {
 
     public VenstarThermostatHandler(Thing thing) {
         super(thing);
-        httpClient = new HttpClient(new SslContextFactory.Client(true));
+        SslContextFactory.Client sslContextFactory = new SslContextFactory.Client(true);
+        ClientConnector clientConnector = new ClientConnector();
+        clientConnector.setSslContextFactory(sslContextFactory);
+        httpClient = new HttpClient(new HttpClientTransportDynamic(clientConnector));
         gson = new GsonBuilder().registerTypeAdapter(VenstarSystemState.class, new VenstarSystemStateSerializer())
                 .registerTypeAdapter(VenstarSystemMode.class, new VenstarSystemModeSerializer())
                 .registerTypeAdapter(VenstarAwayMode.class, new VenstarAwayModeSerializer())
@@ -273,28 +277,27 @@ public class VenstarThermostatHandler extends ConfigStatusThingHandler {
 
     protected void goOffline(ThingStatusDetail detail, String reason) {
         if (getThing().getStatus() != ThingStatus.OFFLINE) {
-            updateStatus(ThingStatus.OFFLINE, detail, reason);
+            updateStatus(detail, reason);
         }
     }
 
-    @SuppressWarnings("null") // compiler does not see new URL(url) as never being null
     private void connect() {
         stopUpdateTasks();
         VenstarThermostatConfiguration config = getConfigAs(VenstarThermostatConfiguration.class);
         try {
-            baseURL = new URL(config.url);
+            baseURL = URI.create(config.url);
             if (!httpClient.isStarted()) {
                 httpClient.start();
             }
             httpClient.getAuthenticationStore().clearAuthentications();
             httpClient.getAuthenticationStore().clearAuthenticationResults();
             httpClient.getAuthenticationStore().addAuthentication(
-                    new DigestAuthentication(baseURL.toURI(), "thermostat", config.username, config.password));
+                    new DigestAuthentication(baseURL, "thermostat", config.username, config.password));
             refresh = config.refresh;
             startUpdatesTask(0);
         } catch (Exception e) {
             log.debug("Could not conntect to URL  {}", config.url, e);
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, e.getMessage());
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, e.getMessage());
         }
     }
 
@@ -327,7 +330,7 @@ public class VenstarThermostatHandler extends ConfigStatusThingHandler {
         Optional<VenstarSensor> optSensor = sensorData.stream()
                 .filter(sensor -> "Thermostat".equalsIgnoreCase(sensor.getName())).findAny();
         if (optSensor.isPresent()) {
-            return new QuantityType<Temperature>(optSensor.get().getTemp(), unitSystem);
+            return new QuantityType<>(optSensor.get().getTemp(), unitSystem);
         }
 
         return UnDefType.UNDEF;
@@ -337,7 +340,7 @@ public class VenstarThermostatHandler extends ConfigStatusThingHandler {
         Optional<VenstarSensor> optSensor = sensorData.stream()
                 .filter(sensor -> "Thermostat".equalsIgnoreCase(sensor.getName())).findAny();
         if (optSensor.isPresent()) {
-            return new QuantityType<Dimensionless>(optSensor.get().getHum(), Units.PERCENT);
+            return new QuantityType<>(optSensor.get().getHum(), Units.PERCENT);
         }
 
         return UnDefType.UNDEF;
@@ -347,7 +350,7 @@ public class VenstarThermostatHandler extends ConfigStatusThingHandler {
         Optional<VenstarSensor> optSensor = sensorData.stream()
                 .filter(sensor -> "Outdoor".equalsIgnoreCase(sensor.getName())).findAny();
         if (optSensor.isPresent()) {
-            return new QuantityType<Temperature>(optSensor.get().getTemp(), unitSystem);
+            return new QuantityType<>(optSensor.get().getTemp(), unitSystem);
         }
 
         return UnDefType.UNDEF;
@@ -421,11 +424,11 @@ public class VenstarThermostatHandler extends ConfigStatusThingHandler {
     }
 
     private QuantityType<Temperature> getCoolingSetpoint() {
-        return new QuantityType<Temperature>(infoData.getCooltemp(), unitSystem);
+        return new QuantityType<>(infoData.getCooltemp(), unitSystem);
     }
 
     private QuantityType<Temperature> getHeatingSetpoint() {
-        return new QuantityType<Temperature>(infoData.getHeattemp(), unitSystem);
+        return new QuantityType<>(infoData.getHeattemp(), unitSystem);
     }
 
     private ZonedDateTime getTimestampRuntime(VenstarRuntime runtime) {
@@ -481,7 +484,7 @@ public class VenstarThermostatHandler extends ConfigStatusThingHandler {
                 log.debug("Failed to update thermostat: {}", reason);
                 goOffline(ThingStatusDetail.COMMUNICATION_ERROR, reason);
             }
-        } catch (VenstarCommunicationException | JsonSyntaxException e) {
+        } catch (VenstarCommunicationException | JsonParseException e) {
             log.debug("Unable to fetch info data", e);
             String message = e.getMessage();
             goOffline(ThingStatusDetail.COMMUNICATION_ERROR, message != null ? message : "");
@@ -498,8 +501,11 @@ public class VenstarThermostatHandler extends ConfigStatusThingHandler {
             if (!isFutureValid(localUpdatesTask)) {
                 return;
             }
-            VenstarSensorData res = gson.fromJson(response, VenstarSensorData.class);
-            sensorData = res.getSensors();
+            List<VenstarSensor> sensors = parse(response, VenstarSensorData.class).getSensors();
+            if (sensors == null) {
+                throw invalidResponse(response);
+            }
+            sensorData = sensors;
             updateIfChanged(CHANNEL_TEMPERATURE, getTemperature());
             updateIfChanged(CHANNEL_EXTERNAL_TEMPERATURE, getOutdoorTemperature());
             updateIfChanged(CHANNEL_HUMIDITY, getHumidity());
@@ -509,8 +515,11 @@ public class VenstarThermostatHandler extends ConfigStatusThingHandler {
                 return;
             }
 
-            runtimeData = Objects.requireNonNull(gson.fromJson(response, VenstarRuntimeData.class));
+            runtimeData = parse(response, VenstarRuntimeData.class);
             List<VenstarRuntime> runtimes = runtimeData.getRuntimes();
+            if (runtimes == null) {
+                throw invalidResponse(response);
+            }
             Collections.reverse(runtimes);// reverse the list so that the most recent runtime data is first in the list
             int nRuntimes = Math.min(7, runtimes.size());// check how many runtimes are available, might be less than
                                                          // seven if equipment
@@ -531,7 +540,7 @@ public class VenstarThermostatHandler extends ConfigStatusThingHandler {
             if (!isFutureValid(localUpdatesTask)) {
                 return;
             }
-            infoData = Objects.requireNonNull(gson.fromJson(response, VenstarInfoData.class));
+            infoData = parseInfoData(response);
             updateUnits(infoData);
             updateIfChanged(CHANNEL_HEATING_SETPOINT, getHeatingSetpoint());
             updateIfChanged(CHANNEL_COOLING_SETPOINT, getCoolingSetpoint());
@@ -551,13 +560,54 @@ public class VenstarThermostatHandler extends ConfigStatusThingHandler {
             updateIfChanged(CHANNEL_SCHEDULE_PART_RAW, new DecimalType(infoData.getSchedulePart().part()));
 
             goOnline();
-        } catch (VenstarCommunicationException | JsonSyntaxException e) {
+        } catch (VenstarCommunicationException e) {
             log.debug("Unable to fetch info data", e);
             String message = e.getMessage();
             goOffline(ThingStatusDetail.COMMUNICATION_ERROR, message != null ? message : "");
         } catch (VenstarAuthenticationException e) {
             goOffline(ThingStatusDetail.CONFIGURATION_ERROR, "Authorization Failed");
+        } catch (RuntimeException e) {
+            // An exception escaping a scheduleWithFixedDelay task cancels all future polls
+            log.debug("Unexpected error polling thermostat", e);
+            String message = e.getMessage();
+            goOffline(ThingStatusDetail.COMMUNICATION_ERROR, message != null ? message : "");
         }
+    }
+
+    VenstarInfoData parseInfoData(String response) throws VenstarCommunicationException {
+        VenstarInfoData info = parse(response, VenstarInfoData.class);
+        if (!info.isComplete()) {
+            throw invalidResponse(response);
+        }
+        return info;
+    }
+
+    private <T> T parse(String response, Class<T> type) throws VenstarCommunicationException {
+        @Nullable
+        T result;
+        try {
+            result = gson.fromJson(response, type);
+        } catch (JsonParseException e) {
+            throw new VenstarCommunicationException(e);
+        }
+        if (result == null) {
+            throw invalidResponse(response);
+        }
+        return result;
+    }
+
+    // Thermostat errors come back as HTTP 200 with {"error":true,"reason":"..."}
+    private VenstarCommunicationException invalidResponse(String response) {
+        log.debug("Invalid response from thermostat: {}", response);
+        String reason = null;
+        try {
+            VenstarResponse res = gson.fromJson(response, VenstarResponse.class);
+            reason = res == null ? null : res.getReason();
+        } catch (JsonParseException e) {
+            log.trace("Response is not an error object", e);
+        }
+        return new VenstarCommunicationException(
+                reason != null && !reason.isBlank() ? reason : "Invalid response from thermostat");
     }
 
     private void updateIfChanged(String channelID, State state) {
@@ -582,7 +632,7 @@ public class VenstarThermostatHandler extends ConfigStatusThingHandler {
 
     private String getData(String path) throws VenstarAuthenticationException, VenstarCommunicationException {
         try {
-            URL getURL = new URL(baseURL, path);
+            URL getURL = baseURL.resolve(path).toURL();
             Request request = httpClient.newRequest(getURL.toURI()).timeout(TIMEOUT_SECONDS, TimeUnit.SECONDS);
             return sendRequest(request);
         } catch (MalformedURLException | URISyntaxException e) {
@@ -593,7 +643,7 @@ public class VenstarThermostatHandler extends ConfigStatusThingHandler {
     private String postData(String path, Map<String, String> params)
             throws VenstarAuthenticationException, VenstarCommunicationException {
         try {
-            URL postURL = new URL(baseURL, path);
+            URL postURL = baseURL.resolve(path).toURL();
             Request request = httpClient.newRequest(postURL.toURI()).timeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
                     .method(HttpMethod.POST);
             params.forEach(request::param);
@@ -629,7 +679,7 @@ public class VenstarThermostatHandler extends ConfigStatusThingHandler {
         if (command instanceof QuantityType) {
             return (QuantityType<U>) command;
         }
-        return new QuantityType<U>(new BigDecimal(command.toString()), defaultUnit);
+        return new QuantityType<>(new BigDecimal(command.toString()), defaultUnit);
     }
 
     protected DecimalType commandToDecimalType(Command command) {

@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -21,9 +21,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import org.eclipse.jdt.annotation.NonNullByDefault;
+import org.eclipse.jetty.client.ContentResponse;
 import org.eclipse.jetty.client.HttpClient;
-import org.eclipse.jetty.client.api.ContentResponse;
-import org.eclipse.jetty.client.api.Request;
+import org.eclipse.jetty.client.Request;
 import org.eclipse.jetty.http.HttpHeader;
 import org.eclipse.jetty.http.HttpMethod;
 import org.eclipse.jetty.http.HttpStatus;
@@ -46,23 +46,25 @@ import com.google.gson.JsonSyntaxException;
  * The {@link EcowattRestApi} is responsible for handling all communication with the Ecowatt REST API
  *
  * @author Laurent Garnier - Initial contribution
+ * @author Laurent Garnier - Add support for different API versions
  */
 @NonNullByDefault
 public class EcowattRestApi {
 
     private static final String ECOWATT_API_TOKEN_URL = "https://digital.iservices.rte-france.com/token/oauth/";
-    private static final String ECOWATT_API_GET_SIGNALS_URL = "https://digital.iservices.rte-france.com/open_api/ecowatt/v4/signals";
+    private static final String ECOWATT_API_GET_SIGNALS_URL = "https://digital.iservices.rte-france.com/open_api/ecowatt/v%d/signals";
 
     private final Logger logger = LoggerFactory.getLogger(EcowattRestApi.class);
 
     private final OAuthFactory oAuthFactory;
     private final HttpClient httpClient;
     private final Gson gson;
+    private final String apiUrl;
     private OAuthClientService authService;
     private String authServiceHandle;
 
     public EcowattRestApi(OAuthFactory oAuthFactory, HttpClient httpClient, String authServiceHandle, String idClient,
-            String idSecret) {
+            String idSecret, int apiVersion) {
         this.oAuthFactory = oAuthFactory;
         this.httpClient = httpClient;
         GsonBuilder gsonBuilder = new GsonBuilder();
@@ -73,14 +75,15 @@ public class EcowattRestApi {
         this.authService = oAuthFactory.createOAuthClientService(authServiceHandle, ECOWATT_API_TOKEN_URL, null,
                 idClient, idSecret, null, true);
         this.authServiceHandle = authServiceHandle;
+        this.apiUrl = ECOWATT_API_GET_SIGNALS_URL.formatted(apiVersion);
     }
 
     public EcowattApiResponse getSignals() throws CommunicationException, EcowattApiLimitException {
-        logger.debug("API request signals");
+        logger.debug("API request {}", apiUrl);
         String token = authenticate().getAccessToken();
 
-        final Request request = httpClient.newRequest(ECOWATT_API_GET_SIGNALS_URL).method(HttpMethod.GET)
-                .header(HttpHeader.AUTHORIZATION, "Bearer " + token).timeout(10, TimeUnit.SECONDS);
+        final Request request = httpClient.newRequest(apiUrl).method(HttpMethod.GET)
+                .headers(h -> h.add(HttpHeader.AUTHORIZATION, "Bearer " + token)).timeout(10, TimeUnit.SECONDS);
 
         ContentResponse response;
         try {
@@ -101,15 +104,19 @@ public class EcowattRestApi {
             if (response.getHeaders().contains(HttpHeader.RETRY_AFTER)) {
                 try {
                     retryAfter = Integer.parseInt(response.getHeaders().get(HttpHeader.RETRY_AFTER));
+                    throw new EcowattApiLimitException(retryAfter, "@text/exception.api-limit-reached-params",
+                            retryAfter);
                 } catch (NumberFormatException e) {
+                    throw new EcowattApiLimitException(retryAfter, "@text/exception.api-limit-reached");
                 }
             }
-            throw new EcowattApiLimitException(retryAfter, "@text/exception.api-limit-reached");
+        } else if (statusCode == HttpStatus.INTERNAL_SERVER_ERROR_500) {
+            int retryAfter = 60;
+            throw new EcowattApiLimitException(retryAfter, "@text/exception.server-error", retryAfter);
         } else if (statusCode != HttpStatus.OK_200) {
             throw new CommunicationException("@text/exception.api-request-failed-params", statusCode,
                     response.getContentAsString());
         }
-
         try {
             EcowattApiResponse deserializedResp = gson.fromJson(response.getContentAsString(),
                     EcowattApiResponse.class);

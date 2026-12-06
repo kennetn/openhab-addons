@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -21,7 +21,7 @@ import org.eclipse.jdt.annotation.NonNullByDefault;
 import org.eclipse.jdt.annotation.Nullable;
 import org.openhab.binding.fineoffsetweatherstation.internal.FineOffsetGatewayConfiguration;
 import org.openhab.binding.fineoffsetweatherstation.internal.domain.Command;
-import org.openhab.binding.fineoffsetweatherstation.internal.domain.ConversionContext;
+import org.openhab.binding.fineoffsetweatherstation.internal.domain.DebugDetails;
 import org.openhab.binding.fineoffsetweatherstation.internal.domain.Protocol;
 import org.openhab.binding.fineoffsetweatherstation.internal.domain.SensorGatewayBinding;
 import org.openhab.binding.fineoffsetweatherstation.internal.domain.response.MeasuredValue;
@@ -37,18 +37,16 @@ import org.slf4j.LoggerFactory;
  * @author Andreas Berger - Initial contribution
  */
 @NonNullByDefault
-public class FineOffsetGatewayQueryService extends GatewayQueryService {
+public class FineOffsetGatewayQueryService extends TcpGatewayQueryService {
+    private static final Protocol PROTOCOL = Protocol.DEFAULT;
     private final Logger logger = LoggerFactory.getLogger(FineOffsetGatewayQueryService.class);
 
     private final FineOffsetDataParser fineOffsetDataParser;
 
-    private final ConversionContext conversionContext;
-
     public FineOffsetGatewayQueryService(FineOffsetGatewayConfiguration config,
-            @Nullable ThingStatusListener thingStatusListener, ConversionContext conversionContext) {
+            @Nullable ThingStatusListener thingStatusListener) {
         super(config, thingStatusListener);
-        this.fineOffsetDataParser = new FineOffsetDataParser(Protocol.DEFAULT);
-        this.conversionContext = conversionContext;
+        this.fineOffsetDataParser = new FineOffsetDataParser(PROTOCOL);
     }
 
     @Override
@@ -61,10 +59,10 @@ public class FineOffsetGatewayQueryService extends GatewayQueryService {
     }
 
     @Override
-    public Map<SensorGatewayBinding, SensorDevice> getRegisteredSensors() {
+    public @Nullable Map<SensorGatewayBinding, SensorDevice> getRegisteredSensors() {
         var data = executeCommand(Command.CMD_READ_SENSOR_ID_NEW);
         if (null == data) {
-            return Map.of();
+            return null;
         }
         return fineOffsetDataParser.getRegisteredSensors(data, () -> {
             @Nullable
@@ -87,29 +85,36 @@ public class FineOffsetGatewayQueryService extends GatewayQueryService {
     }
 
     @Override
-    public Collection<MeasuredValue> getMeasuredValues() {
+    public @Nullable Collection<MeasuredValue> getMeasuredValues() {
         Map<String, MeasuredValue> valuePerChannel = new LinkedHashMap<>();
 
         byte[] data = executeCommand(Command.CMD_GW1000_LIVEDATA);
-        if (data != null) {
-            List<MeasuredValue> measuredValues = fineOffsetDataParser.getMeasuredValues(data, conversionContext);
-            for (MeasuredValue measuredValue : measuredValues) {
-                valuePerChannel.put(measuredValue.getChannelId(), measuredValue);
-            }
+        // Live data carries nearly all measurands: without it the poll counts as failed. A failed rain read alone is
+        // tolerated, as not every gateway supports it.
+        if (data == null) {
+            return null;
         }
+        DebugDetails debugDetails = new DebugDetails(data, Command.CMD_GW1000_LIVEDATA, PROTOCOL);
+        List<MeasuredValue> measuredValues = fineOffsetDataParser.getMeasuredValues(data, debugDetails);
+        for (MeasuredValue measuredValue : measuredValues) {
+            valuePerChannel.put(measuredValue.getChannelId(), measuredValue);
+        }
+        logger.trace("{}", debugDetails);
 
         data = executeCommand(Command.CMD_READ_RAIN);
         if (data != null) {
-            List<MeasuredValue> measuredRainValues = fineOffsetDataParser.getRainData(data, conversionContext);
+            debugDetails = new DebugDetails(data, Command.CMD_READ_RAIN, PROTOCOL);
+            List<MeasuredValue> measuredRainValues = fineOffsetDataParser.getRainData(data, debugDetails);
             for (MeasuredValue measuredValue : measuredRainValues) {
                 valuePerChannel.put(measuredValue.getChannelId(), measuredValue);
             }
+            logger.trace("{}", debugDetails);
         }
 
         return valuePerChannel.values();
     }
 
     protected byte @Nullable [] executeCommand(Command command) {
-        return executeCommand(command.name(), command.getPayload(), command::isResponseValid);
+        return executeCommand(command.name(), command.getPayload(), command.getSizeBytes(), command::isResponseValid);
     }
 }

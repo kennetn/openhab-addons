@@ -1,5 +1,5 @@
-/**
- * Copyright (c) 2010-2023 Contributors to the openHAB project
+/*
+ * Copyright (c) 2010-2026 Contributors to the openHAB project
  *
  * See the NOTICE file(s) distributed with this work for additional
  * information.
@@ -68,13 +68,11 @@ public class Enigma2Handler extends BaseThingHandler {
     public void initialize() {
         configuration = getConfigAs(Enigma2Configuration.class);
         if (configuration.host.isEmpty()) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR, "host must not be empty");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "host must not be empty");
         } else if (configuration.timeout <= 0 || configuration.timeout > 300) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "timeout must be between 0 and 300 seconds");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "timeout must be between 0 and 300 seconds");
         } else if (configuration.refreshInterval <= 0 || configuration.refreshInterval > 3600) {
-            updateStatus(ThingStatus.OFFLINE, ThingStatusDetail.CONFIGURATION_ERROR,
-                    "refreshInterval must be between 0 and 3600 seconds");
+            updateStatus(ThingStatusDetail.CONFIGURATION_ERROR, "refreshInterval must be between 0 and 3600 seconds");
         }
         enigma2Client = Optional.of(new Enigma2Client(configuration.host, configuration.user, configuration.password,
                 configuration.timeout));
@@ -87,8 +85,8 @@ public class Enigma2Handler extends BaseThingHandler {
             boolean online = client.refresh();
             if (online) {
                 updateStatus(ThingStatus.ONLINE);
-                updateState(CHANNEL_POWER, client.isPower() ? OnOffType.ON : OnOffType.OFF);
-                updateState(CHANNEL_MUTE, client.isMute() ? OnOffType.ON : OnOffType.OFF);
+                updateState(CHANNEL_POWER, OnOffType.from(client.isPower()));
+                updateState(CHANNEL_MUTE, OnOffType.from(client.isMute()));
                 updateState(CHANNEL_VOLUME, new PercentType(client.getVolume()));
                 updateState(CHANNEL_CHANNEL, new StringType(client.getChannel()));
                 updateState(CHANNEL_TITLE, new StringType(client.getTitle()));
@@ -168,7 +166,7 @@ public class Enigma2Handler extends BaseThingHandler {
     private void handleMute(ChannelUID channelUID, Command command, Enigma2Client client) {
         if (command instanceof RefreshType) {
             client.refreshVolume();
-            updateState(channelUID, client.isMute() ? OnOffType.ON : OnOffType.OFF);
+            updateState(channelUID, OnOffType.from(client.isMute()));
         } else if (OnOffType.ON.equals(command)) {
             client.setMute(true);
         } else if (OnOffType.OFF.equals(command)) {
@@ -250,7 +248,7 @@ public class Enigma2Handler extends BaseThingHandler {
     private void handlePower(ChannelUID channelUID, Command command, Enigma2Client client) {
         if (RefreshType.REFRESH == command) {
             client.refreshPower();
-            updateState(channelUID, client.isPower() ? OnOffType.ON : OnOffType.OFF);
+            updateState(channelUID, OnOffType.from(client.isPower()));
         } else if (OnOffType.ON == command) {
             client.setPower(true);
         } else if (OnOffType.OFF == command) {
