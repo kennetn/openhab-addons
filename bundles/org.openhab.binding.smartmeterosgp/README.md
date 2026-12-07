@@ -27,7 +27,7 @@ _If your binding requires or supports general configuration settings, please cre
 _In this section, you should link to this file and provide some information about the options._
 _The file could e.g. look like:_
 
-```
+```text
 # Configuration for the SmartMeterOSGP Binding
 #
 # Default secret key for the pairing of the SmartMeterOSGP Thing.
@@ -59,7 +59,6 @@ _Note that it is planned to generate some part of this based on the XML files wi
 | logoffInterval     | integer | Interval that the connection is logoff| 900     | no       | no       |
 | idleStartTime      | text    | Logon will not be attempted after this time and until the idle seconds has elapsed | 02:10     | no       | no       |
 | idleSeconds        | integer | Seconds that the binding will idle every day after the idle start time | 480     | no       | no       |
-
 
 ## Channels
 
