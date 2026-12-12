@@ -73,6 +73,7 @@ public class SmartMeterOSGPHandler extends BaseThingHandler {
     private ByteOrder byteOrder = ByteOrder.LITTLE_ENDIAN;
     private boolean toggleControl = false;
     private long lastLogonTime = 0;
+    private long lastLogoffTime = 0;
 
     public SmartMeterOSGPHandler(Thing thing, final SerialPortManager serialPortManager) {
         super(thing);
@@ -547,6 +548,10 @@ public class SmartMeterOSGPHandler extends BaseThingHandler {
             if (isIdlePeriod(LocalDateTime.now().toLocalTime())) {
                 return;
             }
+            if (System.currentTimeMillis() - lastLogoffTime < config.logoffDuration * 1000) {
+                return;
+            }
+
             toggleControl = false;
 
             // This did not fix initial NACK that is received when first RequestID_Ident is send
@@ -614,6 +619,7 @@ public class SmartMeterOSGPHandler extends BaseThingHandler {
                 * 1000) {
             TerminateSession();
             connectState = ConnectState.Init;
+            lastLogoffTime = System.currentTimeMillis();
             return;
         }
         if (successfullyRead)

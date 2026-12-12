@@ -27,6 +27,7 @@ public class SmartMeterOSGPConfiguration {
     public String password = "";
     public int refreshInterval = 2;
     public int logoffInterval = 9 * 60;
+    public int logoffDuration = 0;
     public String idleStartTime = "02:10:00";
     public int idleSeconds = 8 * 60;
 }
