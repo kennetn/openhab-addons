@@ -12,7 +12,6 @@
  */
 package org.openhab.binding.smartmeterosgp.internal;
 
-import static org.eclipse.jdt.annotation.Checks.requireNonNull;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -65,12 +64,11 @@ public class SmartMeterOSGPHandlerTest {
     private ByteArrayOutputStream outputStream = new ByteArrayOutputStream(1000);
     @Nullable
     private Configuration configuration = mock(Configuration.class);
-    private SmartMeterOSGPConfiguration cfg = new SmartMeterOSGPConfiguration();
+    private Configuration cfg = new Configuration();
 
     @BeforeEach
     public void setUp() {
-        when(thingMock.getConfiguration()).thenReturn(requireNonNull(configuration));
-        when(configuration.as(SmartMeterOSGPConfiguration.class)).thenReturn(cfg);
+        when(thingMock.getConfiguration()).thenReturn(cfg);
     }
 
     @Test
@@ -85,8 +83,9 @@ public class SmartMeterOSGPHandlerTest {
     @Test
     void testSendSecurityRequest() throws InterruptedException, IOException {
         SmartMeterOSGPHandler uut = new SmartMeterOSGPHandler(mock(Thing.class), mock(SerialPortManager.class));
-        uut.inputStream = new ByteArrayInputStream(new byte[] { ACK });
+        uut.inputStream = mock(InputStream.class);
         uut.outputStream = outputStream;
+        when(uut.inputStream.read()).thenReturn((int) ACK).thenReturn(-1);
         uut.sendSecurityRequest("0123456789abcdefghij");
 
         assertArrayEquals(
@@ -98,8 +97,9 @@ public class SmartMeterOSGPHandlerTest {
     @Test
     void testSendReadPartialTable() throws InterruptedException, IOException {
         SmartMeterOSGPHandler uut = new SmartMeterOSGPHandler(mock(Thing.class), mock(SerialPortManager.class));
-        uut.inputStream = new ByteArrayInputStream(new byte[] { ACK });
+        uut.inputStream = mock(InputStream.class);
         uut.outputStream = outputStream;
+        when(uut.inputStream.read()).thenReturn((int) ACK).thenReturn(-1);
         uut.sendReadPartialTable(28, 0x010203, (short) 8);
 
         assertArrayEquals(new byte[] { START, IDENTITY, 0x00, 0x00, 0x00, 8, RequestID_ReadPartial, 0, 28, 1, 2, 3, 0,
@@ -282,7 +282,7 @@ public class SmartMeterOSGPHandlerTest {
     @Test
     void testIdlePeriodOverMidNight() throws InterruptedException {
         SmartMeterOSGPHandler uut = new SmartMeterOSGPHandler(thingMock, mock(SerialPortManager.class));
-        cfg.idleStartTime = "23:59:00";
+        cfg.put("idleStartTime", "23:59:00");
         uut.initialize();
         assertFalse(uut.isIdlePeriod(LocalTime.parse("23:58:59.999")));
         assertTrue(uut.isIdlePeriod(LocalTime.parse("23:59:00.000")));
@@ -293,7 +293,7 @@ public class SmartMeterOSGPHandlerTest {
     @Test
     void testIdlePeriod0isOnline() throws InterruptedException {
         SmartMeterOSGPHandler uut = new SmartMeterOSGPHandler(thingMock, mock(SerialPortManager.class));
-        cfg.idleSeconds = 0;
+        cfg.put("idleSeconds", "0");
         uut.initialize();
         assertFalse(uut.isIdlePeriod(LocalTime.parse("02:10:00.000")));
     }
