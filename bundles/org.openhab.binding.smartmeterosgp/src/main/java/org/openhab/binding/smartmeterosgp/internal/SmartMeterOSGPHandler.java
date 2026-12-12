@@ -209,7 +209,7 @@ public class SmartMeterOSGPHandler extends BaseThingHandler {
     }
 
     public boolean sendRequestID(byte request) {
-        if (!sendMsg(new byte[] { request }, false, false))
+        if (!sendMsg(new byte[] { request }, "RequestID", false, false))
             return false;
         if (receiveMsgAndCheckAck() == null)
             return false;
@@ -222,7 +222,7 @@ public class SmartMeterOSGPHandler extends BaseThingHandler {
         msg.putShort((short) 64); // maximum packet size
         msg.put((byte) 0x02); // maximum packets for reassembly
         msg.put((byte) (C1218_Baudrate.Baud_9600.ordinal()));
-        if (!sendMsg(msg.array()))
+        if (!sendMsg(msg.array(), "NegotiateRequest"))
             return false;
         if (receiveMsgAndCheckAck() == null)
             return false;
@@ -238,7 +238,10 @@ public class SmartMeterOSGPHandler extends BaseThingHandler {
             msg.put((byte) username.charAt(n));
         while (msg.hasRemaining())
             msg.put((byte) ' ');
-        if (!sendMsg(msg.array()))
+        // After a logoff the first LogonRequest will very often result in NACK or NO responce.
+        // This happens even with a delay of 2 minutes between logoff and trying to connect again.
+        // The message will be ACKed if it is retired after the NACK or timeout.
+        if (!sendMsg(msg.array(), "LogonRequest", false, false))
             return false;
         if (receiveMsgAndCheckAck() == null)
             return false;
@@ -253,7 +256,7 @@ public class SmartMeterOSGPHandler extends BaseThingHandler {
             msg.put((byte) password.charAt(n));
         for (; n < 20; n++)
             msg.put((byte) 0);
-        if (!sendMsg(msg.array(), true, true))
+        if (!sendMsg(msg.array(), "SecurityRequest", true, true))
             return false;
         if (receiveMsgAndCheckAck() == null)
             return false;
@@ -264,7 +267,7 @@ public class SmartMeterOSGPHandler extends BaseThingHandler {
         ByteBuffer msg = ByteBuffer.allocate(3);
         msg.put(RequestID_Read);
         msg.putShort((short) tabel);
-        if (!sendMsg(msg.array()))
+        if (!sendMsg(msg.array(), "ReadTable"))
             return null;
         return receiveMsgAndCheckAck();
     }
@@ -276,16 +279,16 @@ public class SmartMeterOSGPHandler extends BaseThingHandler {
         msg.put((byte) (offset >> 16));
         msg.putShort((short) offset);
         msg.putShort((short) bytes);
-        if (!sendMsg(msg.array()))
+        if (!sendMsg(msg.array(), "ReadPartialTable"))
             return null;
         return receiveMsgAndCheckAck();
     }
 
-    private boolean sendMsg(byte[] send) {
-        return sendMsg(send, false, true);
+    private boolean sendMsg(byte[] send, String logMessage) {
+        return sendMsg(send, logMessage, false, true);
     }
 
-    private boolean sendMsg(byte[] message, boolean hideContens, boolean logInitialError) {
+    private boolean sendMsg(byte[] message, String logMessage, boolean hideContens, boolean logInitialError) {
         ByteBuffer msg = ByteBuffer.allocate(message.length + 8);
         msg.put(START);
         msg.put(IDENTITY);
@@ -298,25 +301,31 @@ public class SmartMeterOSGPHandler extends BaseThingHandler {
         msg.order(ByteOrder.LITTLE_ENDIAN);
         msg.putShort((short) crc);
         final byte[] send = msg.array();
-        String sendLog = hideContens ? "<Hidden>" : bb2hex(send);
         try {
-            for (int pktcount = 0; pktcount < 3; pktcount++) {
+            for (int sendRetryCount = 0; sendRetryCount < 3; sendRetryCount++) {
                 if (inputStream.available() > 0) {
                     byte[] unknown = inputStream.readNBytes(inputStream.available());
                     if (logInitialError) {
-                        logger.warn("Received unknown data {}", bb2hex(unknown));
+                        logger.warn("Received unknown data {} before sending {}", bb2hex(unknown), logMessage);
                     } else {
-                        logger.trace("Received unknown data {}", bb2hex(unknown));
+                        logger.trace("Received unknown data {} before sending {}", bb2hex(unknown), logMessage);
                     }
                 }
-                logger.trace("Sending {}", sendLog);
-                if (pktcount > 0)
+                logger.trace("Sending {}", hideContens ? "<Hidden>" : bb2hex(send));
+                if (sendRetryCount > 0) {
                     logInitialError = true;
+                }
                 outputStream.write(send);
                 int current = inputStream.read();
                 if (current < 0) {
-                    logger.warn("Did not receive any reply after sending {}", sendLog);
-                    return false;
+                    if (logInitialError) {
+                        logger.warn("Did not receive any reply after sending {}", logMessage);
+                    } else {
+                        logger.trace("Did not receive any reply after sending {}", logMessage);
+                    }
+                    Thread.sleep(100); // Small delay to ensure we do not loop without delay in case the read returns
+                                       // immediately
+                    // return false;
                 } else {
                     if ((byte) current == ACK) {
                         logger.trace("Received ACK");
@@ -324,21 +333,22 @@ public class SmartMeterOSGPHandler extends BaseThingHandler {
                     }
                     if ((byte) current == NACK) {
                         if (logInitialError) {
-                            logger.warn("Received a NACK after sending {}", sendLog);
+                            logger.warn("Received a NACK after sending {}", logMessage);
                         } else {
-                            logger.trace("Received a NACK after writing data");
+                            logger.trace("Received a NACK after sending {}", logMessage);
                         }
                         Thread.sleep(10);
                     } else {
                         if (logInitialError) {
                             if ((byte) current == 0) {
-                                logger.warn("Received 0x00 and accepted as ACK");
+                                logger.warn("Received 0x00 and accepted as ACK after sending {}", logMessage);
                                 return true;
                             }
                             logger.warn("Received unknown response {} after sending {}", String.format("%02X", current),
-                                    sendLog);
+                                    logMessage);
                         } else {
-                            logger.trace("Received unknown response {}", String.format("%02X", current));
+                            logger.trace("Received unknown response {} after sending {}",
+                                    String.format("%02X", current), logMessage);
                         }
                         Thread.sleep(2000);
                     }
